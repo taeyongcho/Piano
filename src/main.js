@@ -1,12 +1,14 @@
 // 앱 셸 — 상단 바, 메트로놈, 모드 전환, 그리고 화면 아래 고정된 건반.
 
-import { h, field, select, button, numberInput } from './ui.js';
+import { h, field, select, button, toggle } from './ui.js';
 import { Synth } from './audio.js';
 import { MidiInput } from './midi.js';
 import { PianoKeyboard } from './keyboard.js';
 import { Metronome, TapTempo } from './metronome.js';
 import { Stats } from './stats.js';
+import { typingKeyHints } from './keymap.js';
 
+import basics from './modes/basics.js';
 import freeplay from './modes/freeplay.js';
 import song from './modes/song.js';
 import sightread from './modes/sightread.js';
@@ -16,11 +18,12 @@ import fingers from './modes/fingers.js';
 import ear from './modes/ear.js';
 import record from './modes/record.js';
 
-const MODES = [freeplay, song, sightread, scales, chords, fingers, ear, record];
+const MODES = [basics, freeplay, song, sightread, scales, chords, fingers, ear, record];
 
 const SETTINGS_KEY = 'piano.settings.v1';
 const defaults = {
   labelStyle: 'off',
+  keyHints: true,
   keySig: 0,
   volume: 0.5,
   soundOn: true,
@@ -59,7 +62,7 @@ const bpmLabel = h('span', { class: 'bpm-label' }, String(settings.bpm));
 const modeHint = h('p', { class: 'mode-hint' });
 const modeRoot = h('div', { class: 'mode-root' });
 const keyboardEl = h('div', { class: 'keyboard' });
-const octaveLabel = h('span', { class: 'pill' }, `자판 옥타브 C${input.keyboardOctave}`);
+const octaveLabel = h('span', { class: 'pill' }, '');
 
 const nav = h('nav', { class: 'tabs' }, ...MODES.map((mode) =>
   h('button', {
@@ -143,7 +146,12 @@ const keyboardBar = h('div', { class: 'keyboard-bar' },
       }),
     )),
     octaveLabel,
-    h('span', { class: 'hint-inline' }, '전자피아노가 없다면 컴퓨터 자판(A~L, Q~I)으로도 칠 수 있어요. -/+ 로 옥타브 이동.'),
+    toggle('자판 글자 표시', settings.keyHints, (on) => {
+      settings.keyHints = on;
+      saveSettings();
+      applyKeyHints();
+    }),
+    h('span', { class: 'hint-inline' }, '전자피아노가 없다면 컴퓨터 자판으로 칠 수 있어요 — 아랫줄 Z X C V B(와 S D G H J), 윗줄 Q W E R T(와 2 3 5 6 7)가 한 옥타브 위. -/+ 로 옥타브 이동.'),
     button('모든 소리 끄기', () => { input.panic(); synth.allOff(); keyboard.releaseAll(); }),
   ),
   keyboardEl,
@@ -165,6 +173,16 @@ const keyboard = new PianoKeyboard(keyboardEl, {
 });
 keyboard.setLabelStyle(settings.labelStyle);
 
+/** 건반에 자판 글자를 찍거나 지운다. 기준 옥타브가 바뀌면 다시 계산해야 한다. */
+function applyKeyHints() {
+  keyboard.setKeyHints(settings.keyHints ? typingKeyHints(input.keyboardOctave) : null);
+}
+
+function renderOctave(octave = input.keyboardOctave) {
+  octaveLabel.textContent = `자판 아랫줄 C${octave} · 윗줄 C${octave + 1}`;
+  applyKeyHints();
+}
+
 input.on('noteon', ({ midi, velocity }) => {
   synth.noteOn(midi, velocity);
   keyboard.press(midi);
@@ -174,7 +192,7 @@ input.on('noteoff', ({ midi }) => {
   keyboard.release(midi);
 });
 input.on('pedal', (down) => synth.setPedal(down));
-input.on('octave', (oct) => { octaveLabel.textContent = `자판 옥타브 C${oct}`; });
+input.on('octave', renderOctave);
 input.on('status', renderStatus);
 input.on('devices', renderDevices);
 input.attachComputerKeyboard();
@@ -267,6 +285,7 @@ const remount = () => mountMode(currentMode?.id ?? MODES[0].id);
 window.addEventListener('hashchange', () => mountMode(location.hash.slice(1)));
 mountMode(location.hash.slice(1) || MODES[0].id);
 renderStatus(input.supported ? 'idle' : 'unsupported');
+renderOctave();
 
 // 첫 사용자 동작에서 오디오를 깨우고, 가능하면 MIDI도 자동으로 붙인다.
 // pointerdown 이 아니라 click 에서 처리한다. 연결을 시작하면 상단 바 글자가 바뀌면서

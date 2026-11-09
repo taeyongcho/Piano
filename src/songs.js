@@ -82,11 +82,111 @@ const planeRight = line(0, [
 const planeLeftPlan = [C3, C3, G2, C3, C3, C3, G2, C3];
 const planeLeft = planeLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
+// ── 달빛에 (Au clair de la lune · 프랑스 민요) ─────────────────────────────
+// 세 음(도 레 미)만으로 한 곡이 되는, 가장 먼저 쳐 보기 좋은 선율.
+const moonRight = line(0, [
+  [60, Q], [60, Q], [60, Q], [62, Q],
+  [64, H], [62, H],
+  [60, Q], [64, Q], [62, Q], [62, Q],
+  [60, W],
+  [60, Q], [60, Q], [60, Q], [62, Q],
+  [64, H], [62, H],
+  [60, Q], [64, Q], [62, Q], [62, Q],
+  [60, W],
+]);
+const moonLeftPlan = [[C3, C3], [C3, G2], [C3, G2], [C3, C3],
+                      [C3, C3], [C3, G2], [C3, G2], [C3, C3]];
+const moonLeft = moonLeftPlan.flatMap((bar, i) =>
+  bar.flatMap((notes, half) => chord(i * 4 + half * 2, H, notes)));
+
+// ── 나비야 (Hänschen klein · 독일 민요) ────────────────────────────────────
+const butterflyRight = line(0, [
+  [67, Q], [64, Q], [64, H],
+  [65, Q], [62, Q], [62, H],
+  [60, Q], [62, Q], [64, Q], [65, Q],
+  [67, Q], [67, Q], [67, H],
+  [67, Q], [64, Q], [64, H],
+  [65, Q], [62, Q], [62, H],
+  [60, Q], [64, Q], [67, Q], [67, Q],
+  [64, W],
+]);
+const butterflyLeftPlan = [C3, G2, C3, G2, C3, G2, C3, C3];
+const butterflyLeft = butterflyLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
+
+// ── 런던 다리 (London Bridge · 영국 전래) ──────────────────────────────────
+const bridgeRight = line(0, [
+  [67, Q], [69, Q], [67, Q], [65, Q],
+  [64, Q], [65, Q], [67, H],
+  [62, Q], [64, Q], [65, H],
+  [64, Q], [65, Q], [67, H],
+  [67, Q], [69, Q], [67, Q], [65, Q],
+  [64, Q], [65, Q], [67, H],
+  [62, H], [67, H],
+  [64, H], [60, H],
+]);
+const bridgeLeftPlan = [C3, C3, G2, C3, C3, C3, G2, C3];
+const bridgeLeft = bridgeLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
+
+// ── 징글벨 (Jingle Bells · J. Pierpont, 1857) ──────────────────────────────
+const jingleRight = line(0, [
+  [64, Q], [64, Q], [64, H],
+  [64, Q], [64, Q], [64, H],
+  [64, Q], [67, Q], [60, DQ], [62, E],
+  [64, W],
+  [65, Q], [65, Q], [65, DQ], [65, E],
+  [65, Q], [64, Q], [64, Q], [64, E], [64, E],
+  [64, Q], [62, Q], [62, Q], [64, Q],
+  [62, H], [67, H],
+]);
+const jingleLeftPlan = [C3, C3, C3, C3, F2, F2, C3, G2];
+const jingleLeft = jingleLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
+
+// ── 엘리제를 위하여 (베토벤) ───────────────────────────────────────────────
+// 첫 여덟 마디를 3/4로 간단히 줄였다. 검은건반(레♯·솔♯)이 처음 나오는 곡.
+const Am = [45, 52, 57];  // 라 미 라
+const Em = [40, 52, 56];  // 미 미 솔♯
+const eliseRight = line(0, [
+  [76, E], [75, E], [76, E], [75, E], [76, E], [71, E],
+  [74, E], [72, E], [69, Q], [null, E], [60, E],
+  [64, E], [69, E], [71, Q], [null, E], [64, E],
+  [68, E], [71, E], [72, Q], [null, E], [76, E],
+  [75, E], [76, E], [75, E], [76, E], [71, E], [74, E],
+  [72, E], [69, Q], [null, E], [60, E], [64, E],
+  [69, E], [71, Q], [null, E], [64, E], [72, E],
+  [71, E], [69, 2.5],
+]);
+const eliseLeftPlan = [null, Am, Em, Am, null, Am, Em, Am];
+const eliseLeft = eliseLeftPlan.flatMap((notes, i) =>
+  (notes ? chord(i * 3, 3, notes) : []));
+
 export const BUILT_IN_SONGS = [
+  {
+    id: 'moonlight',
+    title: '달빛에',
+    composer: '프랑스 민요',
+    level: '가장 쉬움',
+    bpm: 88,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: moonRight,
+    left: moonLeft,
+    note: '도·레·미 세 음뿐입니다. 오른손을 도 자리에 올려 두고 손을 전혀 옮기지 않습니다.',
+  },
+  {
+    id: 'butterfly',
+    title: '나비야',
+    composer: '독일 민요',
+    level: '쉬움',
+    bpm: 100,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: butterflyRight,
+    left: butterflyLeft,
+    note: '도~솔 다섯 음 자리 그대로. 왼손은 한 마디에 한 번만 짚습니다.',
+  },
   {
     id: 'twinkle',
     title: '반짝반짝 작은 별',
     composer: '전래 (프랑스 민요)',
+    level: '쉬움',
     bpm: 96,
     timeSignature: { numerator: 4, denominator: 4 },
     right: twinkleRight,
@@ -94,9 +194,32 @@ export const BUILT_IN_SONGS = [
     note: '오른손 멜로디 · 왼손 2분음표 화음. 가장 먼저 해보기 좋습니다.',
   },
   {
+    id: 'plane',
+    title: '비행기',
+    composer: '전래',
+    level: '쉬움',
+    bpm: 100,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: planeRight,
+    left: planeLeft,
+    note: '왼손이 온음표라 가장 단순합니다.',
+  },
+  {
+    id: 'bridge',
+    title: '런던 다리',
+    composer: '영국 전래',
+    level: '쉬움',
+    bpm: 104,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: bridgeRight,
+    left: bridgeLeft,
+    note: '도~라 여섯 음. 5번 손가락 위로 한 음 더 뻗는 연습이 됩니다.',
+  },
+  {
     id: 'ode',
     title: '환희의 송가',
     composer: '베토벤',
+    level: '보통',
     bpm: 108,
     timeSignature: { numerator: 4, denominator: 4 },
     right: odeRight,
@@ -104,14 +227,26 @@ export const BUILT_IN_SONGS = [
     note: '점4분음표 리듬이 한 번 나옵니다.',
   },
   {
-    id: 'plane',
-    title: '비행기',
-    composer: '전래',
-    bpm: 100,
+    id: 'jingle',
+    title: '징글벨',
+    composer: 'J. Pierpont (1857)',
+    level: '보통',
+    bpm: 120,
     timeSignature: { numerator: 4, denominator: 4 },
-    right: planeRight,
-    left: planeLeft,
-    note: '왼손이 온음표라 가장 단순합니다.',
+    right: jingleRight,
+    left: jingleLeft,
+    note: '같은 음을 여러 번 치는 곡입니다. 점4분음표와 8분음표가 섞여 있습니다.',
+  },
+  {
+    id: 'elise',
+    title: '엘리제를 위하여',
+    composer: '베토벤',
+    level: '조금 어려움',
+    bpm: 72,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: eliseRight,
+    left: eliseLeft,
+    note: '첫 여덟 마디를 줄인 편곡입니다. 검은건반(레♯·솔♯)이 처음 나오고, 왼손이 화음으로 받칩니다.',
   },
 ];
 
@@ -148,6 +283,7 @@ export function buildSong(def) {
     tempos: [{ tick: 0, time: 0, usPerBeat: Math.round(6e7 / def.bpm), bpm: def.bpm }],
     duration: notes.reduce((max, n) => Math.max(max, n.end), 0),
     timeSignature: def.timeSignature,
+    level: def.level,
     keySignature: 0,
     note: def.note,
   };

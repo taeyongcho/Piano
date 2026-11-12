@@ -20,6 +20,11 @@ import record from './modes/record.js';
 
 const MODES = [basics, freeplay, song, sightread, scales, chords, fingers, ear, record];
 
+// 손가락으로 쓰는 기기인지. 폰·태블릿에서는 컴퓨터 자판이 없으므로
+// 자판 글자를 기본으로 숨기고, 안내도 "화면 건반을 누르라"는 쪽으로 바꾼다.
+export const touchPrimary = typeof window !== 'undefined'
+  && window.matchMedia?.('(hover: none) and (pointer: coarse)').matches === true;
+
 const SETTINGS_KEY = 'piano.settings.v1';
 const defaults = {
   labelStyle: 'off',
@@ -34,8 +39,12 @@ const defaults = {
 };
 
 const settings = (() => {
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
-  catch { return { ...defaults }; }
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { /* 무시 */ }
+  const merged = { ...defaults, ...saved };
+  // 저장된 선택이 없을 때만 기기에 맞춘다. 직접 켜 둔 사람의 설정은 건드리지 않는다.
+  if (saved.keyHints === undefined) merged.keyHints = !touchPrimary;
+  return merged;
 })();
 const saveSettings = () => {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* 무시 */ }
@@ -54,6 +63,8 @@ metronome.beatsPerBar = settings.beatsPerBar;
 
 // ── 화면 뼈대 ───────────────────────────────────────────────────────────────
 const app = document.getElementById('app');
+// 터치 전용 기기에서는 자판 관련 조작이 의미가 없으므로 CSS 로 접는다.
+document.body.classList.toggle('is-touch', touchPrimary);
 const statusEl = h('span', { class: 'status status-idle' }, 'MIDI 연결 안 됨');
 const deviceSelectWrap = h('span', { class: 'device-wrap' });
 const connectBtn = button('전자피아노 연결', connect, { variant: 'primary btn-connect' });
@@ -254,7 +265,7 @@ let currentMode = null;
 let cleanups = [];
 
 const ctx = {
-  input, synth, keyboard, metronome, stats, settings, saveSettings,
+  input, synth, keyboard, metronome, stats, settings, saveSettings, touchPrimary,
   /** 모드가 등록한 입력 핸들러는 모드가 바뀔 때 자동으로 해제된다. */
   on(type, fn) { cleanups.push(input.on(type, fn)); },
   setKeyboardRange(low, high) { keyboard.setRange(low, high); },
@@ -272,7 +283,7 @@ function mountMode(id) {
   currentMode = mode;
   stats.setMode(mode.id);
   modeRoot.replaceChildren();
-  modeHint.textContent = mode.hint;
+  modeHint.textContent = typeof mode.hint === 'function' ? mode.hint(ctx) : mode.hint;
   nav.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.mode === mode.id));
 
   const cleanup = mode.mount(modeRoot, ctx);

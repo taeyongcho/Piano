@@ -28,6 +28,26 @@ const FINGER_NAMES = { 1: '엄지', 2: '검지', 3: '중지', 4: '약지', 5: '�
 const C4 = 60, D4 = 62, E4 = 64, F4 = 65, G4 = 67, A4 = 69, B4 = 71, C5 = 72, D5 = 74;
 const C3 = 48, D3 = 50, E3 = 52, F3 = 53, G3 = 55;
 
+/**
+ * 레슨마다 꼭 필요한 만큼만 건반을 보여 준다. 13단계 전체(C3–D5)를 늘 띄우면
+ * 폰에서는 흰건반이 20px 남짓이라 손가락으로 누르기 어렵다. 쓰지 않는 자리를
+ * 빼면 같은 화면에서 건반이 두 배 가까이 넓어진다.
+ * 양 끝은 도(C)에 맞추고, 너무 좁아 보이지 않게 최소 한 옥타브는 남긴다.
+ */
+export function lessonRange(steps) {
+  const notes = steps.flatMap((s) => s.notes);
+  const low = Math.min(...notes);
+  const high = Math.max(...notes);
+  let lowC = low - (((low % 12) + 12) % 12);
+  let highC = high % 12 === 0 ? high : high + (12 - (high % 12));
+  if (highC - lowC < 12) highC = lowC + 12;
+  // 자판이 닿는 범위 밖으로는 넓히지 않는다. 그래야 글자 안내와 어긋나지 않는다.
+  lowC = Math.max(RANGE[0], lowC);
+  highC = Math.min(RANGE[1], highC);
+  if (highC - lowC < 12) lowC = Math.max(RANGE[0], highC - 12);
+  return [lowC, highC];
+}
+
 /** [음, 운지] 목록을 한 음씩 짚는 스텝으로. */
 const line = (pairs) => pairs.map(([midi, finger]) => ({ notes: [midi], fingers: [finger] }));
 
@@ -39,14 +59,16 @@ export const LESSONS = [
     id: 'find-c',
     title: '가운데 도 찾기',
     goal: '오른손 엄지로 가운데 도를 네 번',
-    about: '검은건반이 두 개씩 붙은 묶음을 찾으세요. 그 왼쪽 흰건반이 "도" 입니다. 건반 한가운데 쪽 도가 가운데 도(C4), 자판은 윗줄 Q 입니다.',
+    about: '검은건반이 두 개씩 붙은 묶음을 찾으세요. 그 왼쪽 흰건반이 "도" 입니다. 건반 한가운데 쪽 도가 가운데 도(C4) 입니다.',
+    keyTip: '자판은 윗줄 Q.',
     steps: line([[C4, 1], [C4, 1], [C4, 1], [C4, 1]]),
   },
   {
     id: 'do-re-mi',
     title: '도 레 미',
     goal: '엄지·검지·중지로 세 음 오르내리기',
-    about: '손가락을 하나씩 옮기지 말고, 세 손가락을 건반 위에 올려 둔 채로 번호대로만 누르세요. 자판 Q W E 가 나란히 있는 것과 같습니다.',
+    about: '손가락을 하나씩 옮기지 말고, 세 손가락을 건반 위에 올려 둔 채로 번호대로만 누르세요.',
+    keyTip: '자판 Q W E 가 나란히 있는 것과 같습니다.',
     steps: line([[C4, 1], [D4, 2], [E4, 3], [E4, 3], [D4, 2], [C4, 1]]),
   },
   {
@@ -98,7 +120,8 @@ export const LESSONS = [
     id: 'five-left',
     title: '도 레 미 파 솔 (왼손)',
     goal: '왼손은 번호가 거꾸로',
-    about: '왼손은 새끼손가락(5번)이 도, 엄지(1번)가 솔입니다. 번호가 오른손과 반대인 것이 처음엔 가장 헷갈립니다. 자판은 아랫줄 Z X C V B 입니다.',
+    about: '왼손은 새끼손가락(5번)이 도, 엄지(1번)가 솔입니다. 번호가 오른손과 반대인 것이 처음엔 가장 헷갈립니다.',
+    keyTip: '자판은 아랫줄 Z X C V B.',
     steps: line([[C3, 5], [D3, 4], [E3, 3], [F3, 2], [G3, 1], [F3, 2], [E3, 3], [D3, 4], [C3, 5]]),
   },
   {
@@ -115,7 +138,8 @@ export const LESSONS = [
     id: 'hands-together',
     title: '양손 함께 — 도 레 미 파 솔',
     goal: '두 손을 같은 리듬으로',
-    about: '두 손이 한 옥타브 떨어져 같은 음을 칩니다. 자판으로는 아랫줄과 윗줄을 동시에 누르면 됩니다(예: Z + Q). 두 손이 정확히 같이 닿는 느낌에 집중하세요.',
+    about: '두 손이 한 옥타브 떨어져 같은 음을 칩니다. 두 손이 정확히 같이 닿는 느낌에 집중하세요.',
+    keyTip: '아랫줄과 윗줄을 동시에 누르면 됩니다 (예: Z + Q).',
     steps: [
       together([[C3, 5], [C4, 1]]),
       together([[D3, 4], [D4, 2]]),
@@ -144,7 +168,8 @@ export const LESSONS = [
     id: 'triads-hands',
     title: '왼손 베이스 + 오른손 화음',
     goal: '반주 모양 완성',
-    about: '왼손은 화음의 뿌리음 하나만 낮게 받칩니다. 자판으로는 네 키를 동시에 눌러야 해서 자판 종류에 따라 안 먹을 수 있는데, 그건 자판 한계이지 연주가 틀린 게 아닙니다. 전자피아노에서는 문제없이 됩니다.',
+    about: '왼손은 화음의 뿌리음 하나만 낮게 받칩니다. 네 음을 정확히 같이 누르는 것이 이 레슨의 전부입니다.',
+    keyTip: '자판으로는 네 키를 동시에 눌러야 해서 자판 종류에 따라 안 먹을 수 있습니다. 그건 자판 한계이지 연주가 틀린 게 아닙니다.',
     steps: [
       together([[C3, 5], [C4, 1], [E4, 3], [G4, 5]]),
       together([[F3, 2], [F4, 1], [A4, 3], [C5, 5]]),
@@ -167,7 +192,9 @@ export default {
   id: 'basics',
   title: '첫걸음',
   icon: '🌱',
-  hint: '전자피아노가 없어도 됩니다. 아랫줄(Z X C V B)이 왼손, 윗줄(Q W E R T)이 오른손이고, 지금 눌러야 할 건반이 아래 건반에서 초록색으로 켜집니다.',
+  hint: (ctx) => (ctx?.settings?.keyHints
+    ? '전자피아노가 없어도 됩니다. 아랫줄(Z X C V B)이 왼손, 윗줄(Q W E R T)이 오른손이고, 지금 눌러야 할 건반이 아래 건반에서 초록색으로 켜집니다.'
+    : '전자피아노가 없어도 됩니다. 아래 건반에서 초록색으로 켜진 자리를 손가락으로 누르면 다음으로 넘어갑니다.'),
 
   mount(root, ctx) {
     const done = loadDone();
@@ -187,6 +214,9 @@ export default {
     const titleEl = h('h2', { class: 'panel-title' }, '');
     const goalEl = h('p', { class: 'lesson-goal' }, '');
     const aboutEl = h('p', { class: 'lesson-about' }, '');
+    const tipBox = h('details', { class: 'lesson-tip' },
+      h('summary', {}, '어떻게 치나요?'), aboutEl);
+    if (!ctx.touchPrimary) tipBox.open = true;
     const noteEl = h('div', { class: 'huge' }, '—');
     const subEl = h('div', { class: 'sub' }, '');
     const progressBar = h('div', { class: 'progress-fill' });
@@ -229,6 +259,9 @@ export default {
         const only = items.length === 1 ? `(${FINGER_NAMES[items[0].finger]})` : '';
         return `${hand} ${nums}${only}`;
       });
+      // 자판 글자를 안 보여 주는 중이면(폰이거나 직접 끈 경우) 자판 얘기를 꺼내지 않는다.
+      // 그럴 땐 아래 건반에서 초록색으로 켜진 자리를 누르면 된다.
+      if (!ctx.settings.keyHints) return hands.join(' · ');
       const keys = step.notes.map((m) => hints.get(m)).filter(Boolean).join(' + ');
       return keys ? `${hands.join(' · ')} · 자판 ${keys}` : hands.join(' · ');
     }
@@ -286,7 +319,11 @@ export default {
       clearTimers();
       titleEl.textContent = `${index + 1}. ${lesson.title}`;
       goalEl.textContent = lesson.goal;
-      aboutEl.textContent = lesson.about;
+      aboutEl.textContent = ctx.settings.keyHints && lesson.keyTip
+        ? `${lesson.about} ${lesson.keyTip}`
+        : lesson.about;
+      const [low, high] = lessonRange(lesson.steps);
+      ctx.setKeyboardRange(low, high);
       resultEl.replaceChildren();
       runner.load(lesson.steps.map((s) => ({ ...s })));
       renderList();
@@ -315,10 +352,10 @@ export default {
     // 연습 화면을 먼저, 레슨 목록을 아래에. 목록이 위에 있으면 큰 글씨와 악보가
     // 아래 건반 바에 가려 스크롤해야 보인다.
     root.append(
-      h('section', { class: 'panel' },
+      h('section', { class: 'panel lesson-panel' },
         titleEl,
         goalEl,
-        aboutEl,
+        tipBox,
         h('div', { class: 'readout' }, noteEl, subEl),
         h('div', { class: 'progress' }, progressBar),
         staffEl,

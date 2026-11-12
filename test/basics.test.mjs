@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { LESSONS, TYPING_OCTAVE, RANGE } from '../src/modes/basics.js';
+import { LESSONS, TYPING_OCTAVE, RANGE, lessonRange } from '../src/modes/basics.js';
 import { typingKeyHints } from '../src/keymap.js';
 import { isBlackKey } from '../src/theory.js';
 import { SequenceRunner } from '../src/sequence.js';
@@ -131,4 +131,28 @@ test('양손 레슨은 뒤쪽에 온다', () => {
     s.notes.some((m) => m < SPLIT) && s.notes.some((m) => m >= SPLIT));
   const firstBoth = LESSONS.findIndex(isBoth);
   assert.ok(firstBoth > LESSONS.length / 2, `양손 레슨이 ${firstBoth + 1}번째로 너무 이름`);
+});
+
+test('레슨마다 보여 주는 건반이 꼭 필요한 만큼이다', () => {
+  for (const lesson of LESSONS) {
+    const [low, high] = lessonRange(lesson.steps);
+    const notes = lesson.steps.flatMap((s) => s.notes);
+    for (const midi of notes) {
+      assert.ok(midi >= low && midi <= high, `${lesson.id}: ${midi} 가 보이는 건반(${low}–${high}) 밖`);
+    }
+    assert.ok(high - low >= 12, `${lesson.id}: 한 옥타브보다 좁음 (${low}–${high})`);
+    assert.ok(low >= RANGE[0] && high <= RANGE[1], `${lesson.id}: 자판이 닿는 범위를 벗어남 (${low}–${high})`);
+    assert.equal(low % 12, 0, `${lesson.id}: 왼쪽 끝이 도가 아님 (${low})`);
+    // 쓰지 않는 자리를 너무 많이 남기지 않는다 — 폰에서 건반이 좁아지는 원인.
+    assert.ok(high - low <= 26, `${lesson.id}: 너무 넓음 (${high - low}반음)`);
+  }
+});
+
+test('한 손 레슨은 한 옥타브만 보여 준다', () => {
+  const oneHand = LESSONS.filter((l) => !l.steps.some((s) =>
+    s.notes.some((m) => m < SPLIT) && s.notes.some((m) => m >= SPLIT)));
+  for (const lesson of oneHand) {
+    const [low, high] = lessonRange(lesson.steps);
+    assert.ok(high - low <= 14, `${lesson.id}: ${high - low}반음 — 한 손인데 너무 넓다`);
+  }
 });

@@ -6,7 +6,10 @@
   "private": true,
   "scripts": {
     "start": "node server.mjs",
+    "build": "node build.mjs",
     "test": "node --test test/*.test.mjs"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }

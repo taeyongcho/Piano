@@ -1,14 +1,7 @@
 // Web MIDI 입력 + 컴퓨터 자판 대체 입력.
 // 전자피아노가 없어도 자판으로 모든 연습 모드를 그대로 써볼 수 있게 한다.
 
-const KEY_MAP = {
-  // 아래 줄: 낮은 옥타브
-  KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 6,
-  KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11, Comma: 12, KeyL: 13, Period: 14,
-  // 윗 줄: 한 옥타브 위
-  KeyQ: 12, Digit2: 13, KeyW: 14, Digit3: 15, KeyE: 16, KeyR: 17, Digit5: 18,
-  KeyT: 19, Digit6: 20, KeyY: 21, Digit7: 22, KeyU: 23, KeyI: 24, Digit9: 25, KeyO: 26,
-};
+import { KEY_MAP } from './keymap.js';
 
 export class Emitter {
   constructor() { this.handlers = new Map(); }
@@ -122,7 +115,14 @@ export class MidiInput extends Emitter {
   }
 
   shiftOctave(delta) {
-    this.keyboardOctave = Math.max(0, Math.min(7, this.keyboardOctave + delta));
+    this.setKeyboardOctave(this.keyboardOctave + delta);
+  }
+
+  /** 자판 입력의 기준 옥타브를 직접 정한다. 아랫줄이 이 옥타브, 윗줄이 그 위. */
+  setKeyboardOctave(octave) {
+    const next = Math.max(0, Math.min(7, octave));
+    if (next === this.keyboardOctave) return;
+    this.keyboardOctave = next;
     this.panic();
     this.emit('octave', this.keyboardOctave);
   }

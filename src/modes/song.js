@@ -9,6 +9,7 @@ import { BUILT_IN_SONGS, buildSong } from '../songs.js';
 import { FallingNotes } from '../falling.js';
 import { computeKeyLayout } from '../keyboard.js';
 import { noteLabel } from '../theory.js';
+import { bestTypingOctave } from '../keymap.js';
 
 const HIT_WINDOW = 0.4;   // 따라치기에서 정답으로 쳐주는 시간 폭(초)
 
@@ -24,6 +25,8 @@ export default {
   hint: 'MIDI 파일을 끌어다 놓거나 기본 곡을 골라, 떨어지는 노트를 따라 쳐보세요.',
 
   mount(root, ctx) {
+    // 곡에 맞춰 자판 옥타브를 옮기므로, 모드를 떠날 때 되돌리려고 기억해 둔다.
+    const typingOctaveBefore = ctx.input.keyboardOctave;
     const state = {
       raw: null,
       notes: [],
@@ -85,6 +88,7 @@ export default {
       applyHands();
       titleEl.textContent = parsed.name || '이름 없는 곡';
       const parts = [];
+      if (parsed.level) parts.push(parsed.level);
       if (parsed.composer) parts.push(parsed.composer);
       parts.push(formatTime(parsed.duration));
       parts.push(`${parsed.notes.length}음`);
@@ -133,7 +137,25 @@ export default {
         ? state.notes
         : state.notes.filter((n) => n.hand === state.hand);
       state.events = groupIntoEvents(practiced);
+      alignTypingKeys(practiced);
       resetRuntime();
+    }
+
+    /**
+     * 자판 기준 옥타브를 지금 쳐야 할 음에 맞춘다.
+     * 이걸 안 하면 곡 음역에 맞춰 건반이 잘렸을 때 정작 눌러야 할 건반에
+     * 자판 글자가 안 붙어, 전자피아노 없이 연습할 수가 없다.
+     * 양손일 때는 오른손(멜로디)을 먼저 맞추고 남는 자리로 왼손을 담는다.
+     */
+    function alignTypingKeys(practiced) {
+      if (!practiced.length) return;
+      const pitches = (hand) => practiced.filter((n) => n.hand === hand).map((n) => n.midi);
+      const right = pitches('right');
+      const left = pitches('left');
+      const octave = state.hand === 'left'
+        ? bestTypingOctave(left.length ? left : practiced.map((n) => n.midi))
+        : bestTypingOctave(right.length ? right : practiced.map((n) => n.midi), left);
+      if (octave !== null) ctx.input.setKeyboardOctave(octave);
     }
 
     function resetRuntime() {
@@ -440,7 +462,9 @@ export default {
           h('div', {}, titleEl, metaEl),
           h('div', { class: 'row gap' },
             select(
-              [{ value: '', label: '기본 곡 고르기…' }, ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: s.title }))],
+              // 쉬운 것부터 쌓여 있으므로 난이도를 같이 보여 준다.
+              [{ value: '', label: '기본 곡 고르기…' },
+                ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: `${s.title} — ${s.level}` }))],
               '',
               (v) => { const def = BUILT_IN_SONGS.find((s) => s.id === v); if (def) loadParsed(buildSong(def)); },
             ),
@@ -505,6 +529,7 @@ export default {
       releaseAllSounding();
       ctx.keyboard.setTargets([]);
       ctx.resetKeyboardRange();
+      ctx.input.setKeyboardOctave(typingOctaveBefore);
     };
   },
 };

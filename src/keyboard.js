@@ -48,6 +48,7 @@ export class PianoKeyboard {
     this.onNoteOn = onNoteOn;
     this.onNoteOff = onNoteOff;
     this.labelStyle = 'off'; // off | en | solfege | ko
+    this.keyHints = null;    // MIDI → 자판 글자
     this.keys = new Map();
     this.targets = new Set();
     this.pointerNote = null;
@@ -63,6 +64,16 @@ export class PianoKeyboard {
 
   setLabelStyle(style) {
     this.labelStyle = style;
+    this.render();
+  }
+
+  /**
+   * 건반마다 "이 음은 이 자판" 글자를 적는다. 전자피아노 없이 연습할 때
+   * 어느 키를 눌러야 하는지 보이게 하는 것이 목적이다.
+   * @param {Map<number,string>|null} hints MIDI 번호 → 글자. null 이면 지운다.
+   */
+  setKeyHints(hints) {
+    this.keyHints = hints && hints.size ? hints : null;
     this.render();
   }
 
@@ -105,6 +116,17 @@ export class PianoKeyboard {
           text.textContent = noteLabel(m, { style: this.labelStyle, withOctave: m % 12 === 0 });
           whiteLayer.appendChild(text);
         }
+      }
+
+      const hint = this.keyHints?.get(m);
+      if (hint) {
+        // 음이름 위쪽에 적어 둘이 겹치지 않게 한다. 검은건반은 좁으니 더 작게.
+        const text = document.createElementNS(SVG_NS, 'text');
+        text.setAttribute('x', x + keyWidth / 2);
+        text.setAttribute('y', black ? BLACK_H - 9 : WHITE_H - 25);
+        text.setAttribute('class', black ? 'key-hint key-hint-black' : 'key-hint');
+        text.textContent = hint;
+        (black ? blackLayer : whiteLayer).appendChild(text);
       }
     }
 

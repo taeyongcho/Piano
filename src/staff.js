@@ -64,7 +64,8 @@ function drawLedgerLines(g, staff, step, x) {
  * @param {object} opts
  *  - clef: 'grand' | 'treble' | 'bass'
  *  - sig: 조표 개수(양수 = #, 음수 = b)
- *  - groups: [{ notes: number[](MIDI), state?: 'pending'|'ok'|'err'|'dim', label?: string }]
+ *  - groups: [{ notes: number[](MIDI), state?: 'pending'|'ok'|'err'|'dim', label?: string,
+ *               fingers?: number[] — notes 를 낮은음부터 정렬한 순서에 맞춘 운지 번호 }]
  *  - split: 큰보표에서 위/아래 보표를 나누는 기준 MIDI (기본 60 = 가운데 도)
  */
 export function renderStaff(container, opts = {}) {
@@ -148,6 +149,29 @@ export function renderStaff(container, opts = {}) {
         }, group.nameFor ? group.nameFor(midi) : ''));
       }
     });
+
+    // 운지 번호. 오른손(높은음자리표)은 보표 위, 왼손(낮은음자리표)은 아래 —
+    // 악보에서 쓰는 관례대로 둔다. notes 와 같은 순서(낮은음부터)로 받는다.
+    if (group.fingers) {
+      const perStaff = new Map();
+      notes.forEach((midi, i) => {
+        const finger = group.fingers[i];
+        if (!finger) return;
+        const staff = single ? staves[0] : midi >= split ? TREBLE : BASS;
+        if (!perStaff.has(staff)) perStaff.set(staff, []);
+        perStaff.get(staff).push(finger);
+      });
+      for (const [staff, fingers] of perStaff) {
+        const above = staff === TREBLE;
+        fingers.forEach((finger, k) => {
+          g.appendChild(el('text', {
+            x,
+            y: above ? staff.top - 10 - k * 11 : staff.top + 4 * LINE_GAP + 20 + k * 11,
+            class: `finger-number state-${state}`,
+          }, String(finger)));
+        });
+      }
+    }
 
     if (group.label) {
       g.appendChild(el('text', { x, y: TREBLE.top - 14, class: 'chord-label' }, group.label));

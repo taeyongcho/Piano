@@ -30,6 +30,15 @@ jobs:
       - name: 단위 테스트
         run: npm test
 
+      # 저장소에 들어 있는 한 파일짜리 piano.html 이 소스와 어긋나면 안 된다.
+      # 서버 없이 쓰는 사람은 그 파일만 받아 가므로, 낡으면 조용히 옛 판을 쓰게 된다.
+      - name: 단일 파일 빌드가 최신인지
+        run: |
+          npm run build
+          git diff --exit-code -- piano.html \
+            || { echo "piano.html 이 소스와 다릅니다. 'npm run build' 후 커밋하세요."; exit 1; }
+        shell: bash
+
       # 단위 테스트는 브라우저 전용 모듈을 불러오지 않으므로 문법만 따로 확인한다.
       - name: 전체 소스 문법 검사
         run: |

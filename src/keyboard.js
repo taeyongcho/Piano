@@ -51,7 +51,7 @@ export class PianoKeyboard {
     this.keyHints = null;    // MIDI → 자판 글자
     this.keys = new Map();
     this.targets = new Set();
-    this.pointerNote = null;
+    this.pointers = new Map(); // 손가락(pointerId) → 누르고 있는 MIDI 번호
     this.render();
     this.attachPointer();
   }
@@ -143,27 +143,32 @@ export class PianoKeyboard {
       const midi = el?.dataset?.midi;
       return midi === undefined ? null : Number(midi);
     };
+    // 손가락마다 따로 기억한다. 하나만 기억하면 두 번째 손가락이 첫 번째를 덮어써서
+    // 화음을 친 뒤 손을 떼도 건반 하나가 눌린 채 남는다.
+    const lift = (pointerId) => {
+      const midi = this.pointers.get(pointerId);
+      if (midi === undefined) return;
+      this.pointers.delete(pointerId);
+      // 같은 건반을 다른 손가락이 아직 누르고 있으면 소리를 끊지 않는다.
+      if (![...this.pointers.values()].includes(midi)) this.onNoteOff?.(midi);
+    };
     this.el.addEventListener('pointerdown', (e) => {
       const midi = noteAt(e);
       if (midi === null) return;
       e.preventDefault();
       this.el.setPointerCapture?.(e.pointerId);
-      this.pointerNote = midi;
+      this.pointers.set(e.pointerId, midi);
       this.onNoteOn?.(midi);
     });
     this.el.addEventListener('pointermove', (e) => {
-      if (this.pointerNote === null) return;
+      if (!this.pointers.has(e.pointerId)) return;
       const midi = noteAt(e);
-      if (midi === null || midi === this.pointerNote) return;
-      this.onNoteOff?.(this.pointerNote);
-      this.pointerNote = midi;
+      if (midi === null || midi === this.pointers.get(e.pointerId)) return;
+      lift(e.pointerId);
+      this.pointers.set(e.pointerId, midi);
       this.onNoteOn?.(midi);
     });
-    const end = () => {
-      if (this.pointerNote === null) return;
-      this.onNoteOff?.(this.pointerNote);
-      this.pointerNote = null;
-    };
+    const end = (e) => lift(e.pointerId);
     this.el.addEventListener('pointerup', end);
     this.el.addEventListener('pointercancel', end);
     this.el.addEventListener('pointerleave', end);

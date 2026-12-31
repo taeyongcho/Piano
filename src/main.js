@@ -161,8 +161,9 @@ const keyboardBar = h('div', { class: 'keyboard-bar' },
       settings.keyHints = on;
       saveSettings();
       applyKeyHints();
+      input.emit('keyhints', on);
     }),
-    h('span', { class: 'hint-inline' }, '전자피아노가 없다면 컴퓨터 자판으로 칠 수 있어요 — 아랫줄 Z X C V B(와 S D G H J), 윗줄 Q W E R T(와 2 3 5 6 7)가 한 옥타브 위. -/+ 로 옥타브 이동.'),
+    h('span', { class: 'hint-inline' }, '건반에 적힌 글자를 컴퓨터 자판으로 치세요. -/+ 로 옥타브 이동.'),
     button('모든 소리 끄기', () => { input.panic(); synth.allOff(); keyboard.releaseAll(); }),
   ),
   keyboardEl,

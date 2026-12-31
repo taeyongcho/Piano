@@ -3586,6 +3586,9 @@ function line(startBeat, pairs) {
   return out;
 }
 
+const D3 = [50, 54, 57];  // 레파♯라
+const Bb3 = [50, 53, 58]; // 레파시♭ (시♭레파의 자리바꿈)
+
 const Q = 1;      // 4분음표
 const H = 2;      // 2분음표
 const W = 4;      // 온음표
@@ -3726,6 +3729,163 @@ const E7 = [40, 52, 56];   // 미 미 솔♯
 const eliseLeft = [[2, Am], [3, E7], [4, Am], [6, Am], [7, E7], [8, Am]].flatMap(([bar, notes]) =>
   line(bar * 3, notes.map((midi, i) => [midi, i === 2 && bar === 8 ? 2 : E])));
 
+/** 마디마다 왼손 화음을 놓는다. 한 마디에 화음이 여럿이면 마디를 고르게 나눈다. null 은 쉼. */
+const bars = (perBar, plan) => plan.flatMap((bar, i) => {
+  if (!bar) return [];
+  const parts = Array.isArray(bar[0]) ? bar : [bar];
+  const length = perBar / parts.length;
+  return parts.flatMap((notes, k) => chord(i * perBar + k * length, length, notes));
+});
+
+// ── 핫 크로스 번 (Hot Cross Buns · 영국 전래) ─────────────────────────────
+const bunsLine = [
+  [64, Q], [62, Q], [60, H],
+  [64, Q], [62, Q], [60, H],
+  [60, E], [60, E], [60, E], [60, E], [62, E], [62, E], [62, E], [62, E],
+  [64, Q], [62, Q], [60, H],
+];
+const bunsRight = line(0, [...bunsLine, ...bunsLine]);
+const bunsLeft = bars(4, [C3, C3, [C3, G3], C3, C3, C3, [C3, G3], C3]);
+
+// ── 성자의 행진 (When the Saints Go Marching In · 미국 전래) ───────────────
+const saintsRight = line(0, [
+  [null, Q], [60, Q], [64, Q], [65, Q], [67, W],
+  [null, Q], [60, Q], [64, Q], [65, Q], [67, W],
+  [null, Q], [60, Q], [64, Q], [65, Q], [67, H], [64, H],
+  [60, H], [64, H], [62, W],
+  [null, Q], [64, Q], [64, Q], [62, Q], [60, 3], [60, Q],
+  [64, H], [67, Q], [67, Q], [67, Q], [65, 3],
+  [null, H], [64, Q], [65, Q], [67, H], [64, H],
+  [60, H], [62, H], [60, W],
+]);
+const saintsLeft = bars(4, [
+  null, C3, C3, C3, C3, C3, C3, G3,
+  C3, C3, C3, F3, F3, C3, [C3, G3], C3,
+]);
+
+// ── 맥도날드 아저씨네 농장 (Old MacDonald · 미국 전래) ─────────────────────
+const farmLine = [[67, Q], [67, Q], [67, Q], [62, Q], [64, Q], [64, Q], [62, H], [71, Q], [71, Q], [69, Q], [69, Q]];
+const farmRight = line(0, [
+  ...farmLine, [67, 3], [62, E], [62, E],
+  [67, Q], [67, Q], [67, Q], [62, E], [62, E],
+  [67, Q], [67, Q], [67, H],
+  [67, E], [67, E], [67, Q], [67, E], [67, E], [67, Q],
+  [67, E], [67, E], [67, E], [67, E], [67, Q], [67, Q],
+  ...farmLine, [67, W],
+]);
+const farmLeft = bars(4, [
+  G3, [C3, G3], [G3, D3], G3,
+  G3, G3, G3, G3,
+  G3, [C3, G3], [G3, D3], G3,
+]);
+
+// ── 석별의 정 (Auld Lang Syne · 스코틀랜드 민요) ──────────────────────────
+const syneRight = line(0, [
+  [null, 3], [60, Q],
+  [65, DQ], [65, E], [65, Q], [69, Q],
+  [67, DQ], [65, E], [67, Q], [69, Q],
+  [65, DQ], [65, E], [69, Q], [72, Q],
+  [74, 3], [74, Q],
+  [72, DQ], [69, E], [69, Q], [65, Q],
+  [67, DQ], [65, E], [67, Q], [69, Q],
+  [65, DQ], [62, E], [62, Q], [60, Q],
+  [65, 3], [74, Q],
+  [72, DQ], [69, E], [69, Q], [65, Q],
+  [67, DQ], [65, E], [67, Q], [74, Q],
+  [72, DQ], [69, E], [69, Q], [72, Q],
+  [74, 3], [74, Q],
+  [72, DQ], [69, E], [69, Q], [65, Q],
+  [67, DQ], [65, E], [67, Q], [69, Q],
+  [65, DQ], [62, E], [62, Q], [60, Q],
+  [65, W],
+]);
+const synePart = [F3, C3, F3, Bb3, F3, C3, [Bb3, C3], F3];
+const syneLeft = bars(4, [null, ...synePart, ...synePart]);
+
+// ── 브람스의 자장가 ────────────────────────────────────────────────────────
+const lullabyRight = line(0, [
+  [null, H], [64, E], [64, E],
+  [67, DQ], [64, E], [64, Q],
+  [67, H], [64, E], [67, E],
+  [72, Q], [71, DQ], [69, E],
+  [69, Q], [67, Q], [62, E], [64, E],
+  [65, Q], [62, Q], [62, E], [64, E],
+  [65, H], [62, E], [65, E],
+  [71, E], [69, E], [67, Q], [71, Q],
+  [72, H], [60, E], [60, E],
+  [72, H], [69, E], [65, E],
+  [67, H], [64, E], [60, E],
+  [65, Q], [67, Q], [69, Q],
+  [67, H], [60, E], [60, E],
+  [72, H], [69, E], [65, E],
+  [67, H], [64, E], [60, E],
+  [65, Q], [64, Q], [62, Q],
+  [60, 3],
+]);
+const lullabyLeft = bars(3, [
+  null, C3, C3, C3, C3, G3, G3, G3, C3,
+  F3, C3, F3, C3, F3, C3, G3, C3,
+]);
+
+// ── 캐논 (파헬벨) ──────────────────────────────────────────────────────────
+// 라장조 원곡을 다장조로 옮긴 첫 주제. 두 번째에는 3도 아래 성부를 함께 친다.
+const canonTop = [76, 74, 72, 71, 69, 67, 69, 71];
+const canonLow = [72, 71, 69, 67, 65, 64, 65, 67];
+const canonBass = [48, 55, 57, 52, 53, 48, 53, 55];
+const canonRight = [
+  ...canonTop.map((midi, i) => [i * 2, H, midi]),
+  ...canonTop.flatMap((midi, i) => chord(16 + i * 2, H, [canonLow[i], midi])),
+  ...chord(32, W, [64, 67, 72]),
+];
+const canonLeft = [
+  ...[0, 16].flatMap((start) => canonBass.map((midi, i) => [start + i * 2, H, midi])),
+  [32, W, 48],
+];
+
+// ── 고요한 밤 거룩한 밤 (F. X. 그루버, 1818) ───────────────────────────────
+const nightRight = line(0, [
+  [67, DQ], [69, E], [67, Q], [64, 3],
+  [67, DQ], [69, E], [67, Q], [64, 3],
+  [74, H], [74, Q], [71, 3],
+  [72, H], [72, Q], [67, 3],
+  [69, H], [69, Q], [72, DQ], [71, E], [69, Q],
+  [67, DQ], [69, E], [67, Q], [64, 3],
+  [69, H], [69, Q], [72, DQ], [71, E], [69, Q],
+  [67, DQ], [69, E], [67, Q], [64, 3],
+  [74, H], [74, Q], [77, DQ], [74, E], [71, Q],
+  [72, 3], [76, 3],
+  [72, Q], [67, Q], [64, Q], [67, DQ], [65, E], [62, Q],
+  [60, 3], [60, 3],
+]);
+const nightLeft = bars(3, [
+  C3, C3, C3, C3, G3, G3, C3, C3,
+  F3, F3, C3, C3, F3, F3, C3, C3,
+  G3, G3, C3, C3, C3, G3, C3, C3,
+]);
+
+// ── 미뉴에트 사장조 (C. 페촐트) ────────────────────────────────────────────
+// 바흐의 곡으로 알려져 있지만 페촐트의 곡이다. 앞의 열여섯 마디.
+const minuetOpening = [
+  [74, Q], [67, E], [69, E], [71, E], [72, E],
+  [74, Q], [67, Q], [67, Q],
+  [76, Q], [72, E], [74, E], [76, E], [78, E],
+  [79, Q], [67, Q], [67, Q],
+  [72, Q], [74, E], [72, E], [71, E], [69, E],
+  [71, Q], [72, E], [71, E], [69, E], [67, E],
+];
+const minuetRight = line(0, [
+  ...minuetOpening, [66, Q], [67, E], [69, E], [71, E], [67, E], [69, 3],
+  ...minuetOpening, [69, Q], [71, E], [69, E], [67, E], [66, E], [67, 3],
+]);
+const minuetLeft = line(0, [
+  [55, H], [57, Q], [59, 3], [60, 3], [59, 3], [57, 3], [55, 3],
+  [62, Q], [59, Q], [55, Q], [62, 3],
+  [59, H], [57, Q], [55, Q], [59, Q], [55, Q], [60, 3],
+  [59, Q], [60, E], [59, E], [57, E], [55, E],
+  [57, H], [54, Q], [55, H], [59, Q],
+  [60, Q], [62, Q], [50, Q], [55, 3],
+]);
+
 const BUILT_IN_SONGS = [
   {
     id: 'moonlight',
@@ -3737,6 +3897,17 @@ const BUILT_IN_SONGS = [
     right: moonRight,
     left: moonLeft,
     note: '도·레·미 세 음뿐입니다. 오른손을 도 자리에 올려 두고 손을 전혀 옮기지 않습니다.',
+  },
+  {
+    id: 'buns',
+    title: '핫 크로스 번',
+    composer: '영국 전래',
+    level: '가장 쉬움',
+    bpm: 88,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: bunsRight,
+    left: bunsLeft,
+    note: '미·레·도 세 음뿐입니다. 셋째 마디에서 같은 음을 짧게 네 번씩 칩니다.',
   },
   {
     id: 'butterfly',
@@ -3783,6 +3954,17 @@ const BUILT_IN_SONGS = [
     note: '도~라 여섯 음. 5번 손가락 위로 한 음 더 뻗는 연습이 됩니다.',
   },
   {
+    id: 'saints',
+    title: '성자의 행진',
+    composer: '미국 전래',
+    level: '쉬움',
+    bpm: 120,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: saintsRight,
+    left: saintsLeft,
+    note: '도~솔 다섯 음 자리 그대로입니다. 첫 박을 쉬고 둘째 박부터 들어갑니다.',
+  },
+  {
     id: 'ode',
     title: '환희의 송가',
     composer: '베토벤',
@@ -3805,6 +3987,72 @@ const BUILT_IN_SONGS = [
     note: '같은 음을 여러 번 치는 곡입니다. 점4분음표와 8분음표가 섞여 있습니다.',
   },
   {
+    id: 'farm',
+    title: '맥도날드 아저씨네 농장',
+    composer: '미국 전래',
+    level: '보통',
+    bpm: 112,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: farmRight,
+    left: farmLeft,
+    note: '엄지를 레에 두고 칩니다. 왼손에 검은건반(파♯)이 한 번씩 나옵니다.',
+  },
+  {
+    id: 'syne',
+    title: '석별의 정 (올드 랭 사인)',
+    composer: '스코틀랜드 민요',
+    level: '보통',
+    bpm: 92,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: syneRight,
+    left: syneLeft,
+    note: '점4분음표와 8분음표가 짝을 이루는 리듬이 계속됩니다. 왼손에 시♭이 나옵니다.',
+  },
+  {
+    id: 'lullaby',
+    title: '브람스의 자장가',
+    composer: '브람스',
+    level: '보통',
+    bpm: 84,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: lullabyRight,
+    left: lullabyLeft,
+    note: '3/4박자입니다. 낮은 도에서 높은 도로 한 옥타브를 뛰는 곳이 두 번 나옵니다.',
+  },
+  {
+    id: 'canon',
+    title: '캐논',
+    composer: '파헬벨',
+    level: '조금 어려움',
+    bpm: 66,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: canonRight,
+    left: canonLeft,
+    note: '2분음표만으로 된 첫 주제를 다장조로 옮겼습니다. 두 번째에는 오른손이 두 음을 함께 칩니다.',
+  },
+  {
+    id: 'night',
+    title: '고요한 밤 거룩한 밤',
+    composer: 'F. X. 그루버 (1818)',
+    level: '조금 어려움',
+    bpm: 84,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: nightRight,
+    left: nightLeft,
+    note: '음역이 넓어 오른손 자리를 여러 번 옮깁니다. 천천히 이어지게 쳐 보세요.',
+  },
+  {
+    id: 'minuet',
+    title: '미뉴에트 사장조',
+    composer: 'C. 페촐트',
+    level: '조금 어려움',
+    bpm: 100,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: minuetRight,
+    left: minuetLeft,
+    note: '앞의 열여섯 마디입니다. 두 손이 서로 다른 가락을 칩니다.',
+  },
+  {
     id: 'elise',
     title: '엘리제를 위하여',
     composer: '베토벤',
@@ -3813,7 +4061,7 @@ const BUILT_IN_SONGS = [
     timeSignature: { numerator: 3, denominator: 4 },
     right: eliseRight,
     left: eliseLeft,
-    note: '첫 여덟 마디입니다. 검은건반(레♯·솔♯)이 처음 나오고, 두 손이 번갈아 이어 칩니다.',
+    note: '첫 여덟 마디입니다. 검은건반(레♯·솔♯)이 여러 번 나오고, 두 손이 번갈아 이어 칩니다.',
   },
 ];
 

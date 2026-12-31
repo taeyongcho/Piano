@@ -65,7 +65,7 @@ body {
   text-align: center;
 }
 .status-ok { color: var(--ok); border-color: rgba(62, 207, 142, .4); background: rgba(62, 207, 142, .1); }
-.status-denied, .status-unsupported { color: var(--warn); border-color: rgba(240, 180, 41, .4); }
+.status-denied, .status-error, .status-unsupported { color: var(--warn); border-color: rgba(240, 180, 41, .4); }
 
 /* ── 메트로놈 바 ─────────────────────────────────────── */
 .metro-bar {
@@ -403,3 +403,7 @@ input[type="number"].input { width: 76px; }
 .swatch { width: 11px; height: 11px; border-radius: 3px; }
 .swatch-left { background: #2e9e74; }
 .swatch-right { background: #4f7fe8; margin-left: 8px; }
+
+/* 진짜 피아노가 연결되면 컴퓨터 자판 이야기는 치운다. */
+.has-piano .keyboard-controls :is(.pill, .hint-inline, .toggle) { display: none; }
+.readout .result .row { justify-content: center; margin-top: 10px; }

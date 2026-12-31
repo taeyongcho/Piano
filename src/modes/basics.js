@@ -192,7 +192,7 @@ export default {
   id: 'basics',
   title: '첫걸음',
   icon: '🌱',
-  hint: (ctx) => (ctx?.settings?.keyHints
+  hint: (ctx) => (ctx.typingOnly()
     ? '전자피아노가 없어도 됩니다. 아랫줄(Z X C V B)이 왼손, 윗줄(Q W E R T)이 오른손이고, 지금 눌러야 할 건반이 아래 건반에서 초록색으로 켜집니다.'
     : '전자피아노가 없어도 됩니다. 아래 건반에서 초록색으로 켜진 자리를 손가락으로 누르면 다음으로 넘어갑니다.'),
 
@@ -261,7 +261,7 @@ export default {
       });
       // 자판 글자를 안 보여 주는 중이면(폰이거나 직접 끈 경우) 자판 얘기를 꺼내지 않는다.
       // 그럴 땐 아래 건반에서 초록색으로 켜진 자리를 누르면 된다.
-      if (!ctx.settings.keyHints) return hands.join(' · ');
+      if (!ctx.typingOnly()) return hands.join(' · ');
       const keys = step.notes.map((m) => hints.get(m)).filter(Boolean).join(' + ');
       return keys ? `${hands.join(' · ')} · 자판 ${keys}` : hands.join(' · ');
     }
@@ -306,10 +306,20 @@ export default {
       const last = index === LESSONS.length - 1;
       resultEl.replaceChildren(h('div', { class: 'row gap' },
         last
-          ? h('span', { class: 'hint-inline' }, '기초 레슨을 모두 끝냈습니다. 이제 "곡 연습" 에서 MIDI 파일로 연습해 보세요.')
+          ? h('span', { class: 'hint-inline' }, '기초 레슨을 모두 끝냈습니다. 이제 "곡 연습" 에서 쉬운 곡부터 쳐 보세요.')
           : nextBtn,
       ));
       flash.show(last ? '전체 완주!' : '레슨 완료!', 'ok', 2000);
+    }
+
+    function renderAbout() {
+      const { about, keyTip } = LESSONS[index];
+      aboutEl.textContent = ctx.typingOnly() && keyTip ? `${about} ${keyTip}` : about;
+    }
+
+    // 피아노를 꽂거나 자판 글자를 끄면 안내 문구도 바로 따라 바뀐다.
+    for (const event of ['devices', 'keyhints']) {
+      ctx.on(event, () => { renderAbout(); if (runner.current) subEl.textContent = instruction(runner.current); });
     }
 
     function go(next) {
@@ -319,9 +329,7 @@ export default {
       clearTimers();
       titleEl.textContent = `${index + 1}. ${lesson.title}`;
       goalEl.textContent = lesson.goal;
-      aboutEl.textContent = ctx.settings.keyHints && lesson.keyTip
-        ? `${lesson.about} ${lesson.keyTip}`
-        : lesson.about;
+      renderAbout();
       const [low, high] = lessonRange(lesson.steps);
       ctx.setKeyboardRange(low, high);
       resultEl.replaceChildren();
@@ -356,11 +364,10 @@ export default {
         titleEl,
         goalEl,
         tipBox,
-        h('div', { class: 'readout' }, noteEl, subEl),
+        h('div', { class: 'readout' }, noteEl, subEl, resultEl),
         h('div', { class: 'progress' }, progressBar),
         staffEl,
         flash,
-        resultEl,
         h('div', { class: 'row gap' },
           button('처음부터', () => go(index), { variant: 'primary' }),
           button('들려주기', playAll),

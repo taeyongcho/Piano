@@ -12,6 +12,7 @@ export class Synth {
     this.pedalDown = false;
     this.enabled = true;
     this.volume = 0.5;
+    this.playback = { timers: [], notes: new Set() }; // 들려주기로 예약해 둔 소리
   }
 
   /** 브라우저 정책상 사용자 제스처 이후에만 오디오를 시작할 수 있다. */
@@ -105,13 +106,22 @@ export class Synth {
 
   /** 예: 화음 미리듣기 — 지정한 시각에 잠깐 울리고 꺼진다. */
   playNotes(midis, { duration = 0.9, gap = 0, velocity = 96 } = {}) {
-    const ctx = this.ensure();
+    this.ensure();
+    this.stopPlayback(); // 단추를 두 번 누르면 겹쳐 들리지 않고 처음부터 다시
+    const { timers, notes } = this.playback;
     midis.forEach((m, i) => {
       const delay = i * gap;
-      setTimeout(() => this.noteOn(m, velocity), delay * 1000);
-      setTimeout(() => this.noteOff(m, true), (delay + duration) * 1000);
+      timers.push(setTimeout(() => { notes.add(m); this.noteOn(m, velocity); }, delay * 1000));
+      timers.push(setTimeout(() => { notes.delete(m); this.noteOff(m, true); }, (delay + duration) * 1000));
     });
     return (midis.length - 1) * gap + duration;
+  }
+
+  /** 들려주던 것을 멈춘다. 다른 연습으로 옮겼는데 앞의 소리가 계속 나지 않게 한다. */
+  stopPlayback() {
+    this.playback.timers.forEach(clearTimeout);
+    this.playback.notes.forEach((m) => this.noteOff(m, true));
+    this.playback = { timers: [], notes: new Set() };
   }
 
   /** 메트로놈 클릭. when 은 AudioContext 시간축. */

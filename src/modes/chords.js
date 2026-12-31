@@ -58,7 +58,8 @@ export default {
     function makeSymbolQuestion() {
       const sym = pick(symbolPool());
       const rootPc = Math.floor(Math.random() * 12);
-      const rootMidi = 48 + rootPc + (Math.random() < 0.5 ? 0 : 12);
+      // 자판으로 칠 때는 낮은 쪽에만 내야 힌트로 보여 주는 음에 모두 손이 닿는다.
+      const rootMidi = 48 + rootPc + (ctx.typingOnly() || Math.random() < 0.5 ? 0 : 12);
       const notes = chordNotes(rootMidi, sym);
       const def = CHORD_DEFS.find((d) => d.sym === sym);
       return {
@@ -135,7 +136,7 @@ export default {
       ctx.stats.record({ correct: wrong === 0 ? 1 : 0, attempts: 1 });
       renderStaff(staffEl, { clef: 'grand', sig: sigOf(), groups: [{ notes, state: 'ok' }] });
       updateScore();
-      setTimeout(nextQuestion, 700);
+      ctx.after(700, nextQuestion);
     }
 
     function updateScore() {
@@ -204,6 +205,7 @@ export default {
       ),
     );
 
+    if (ctx.typingOnly()) ctx.useTypingOctave(3);
     updateScore();
     nextQuestion();
 

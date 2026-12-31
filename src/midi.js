@@ -24,7 +24,7 @@ export class MidiInput extends Emitter {
     this.access = null;
     this.inputs = [];
     this.selectedId = localStorage.getItem('piano.midiInput') || 'all';
-    this.status = 'idle'; // idle | ok | denied | unsupported
+    this.status = 'idle'; // idle | ok | denied | error | unsupported
     this.held = new Set();
     this.keyboardOctave = 4; // 자판 입력의 기준 옥타브
     this.pressedKeys = new Set();
@@ -46,7 +46,8 @@ export class MidiInput extends Emitter {
       this.emit('status', this.status);
       return true;
     } catch (err) {
-      this.status = 'denied';
+      // 권한을 거부한 것과 컴퓨터 쪽 문제로 못 여는 것은 해결 방법이 다르므로 나눠 알린다.
+      this.status = ['NotAllowedError', 'SecurityError'].includes(err?.name) ? 'denied' : 'error';
       this.error = err?.message || String(err);
       this.emit('status', this.status);
       return false;
@@ -55,10 +56,16 @@ export class MidiInput extends Emitter {
 
   refreshInputs() {
     if (!this.access) return;
+    const before = this.inputs;
     this.inputs = [...this.access.inputs.values()];
+    // 누르고 있던 채로 케이블이 빠지면 '뗐다'는 신호가 영영 안 온다.
+    if (before.some((old) => !this.inputs.some((now) => now.id === old.id))) this.panic();
     this.inputs.forEach((input) => { input.onmidimessage = (e) => this.handleMessage(input, e); });
     this.emit('devices', this.inputs);
   }
+
+  /** 실제로 듣는 장치. 예전에 고른 장치가 지금 없으면 모두 듣는다 — 새 피아노를 꽂았는데 조용하면 안 되므로. */
+  get activeId() { return this.inputs.some((i) => i.id === this.selectedId) ? this.selectedId : 'all'; }
 
   select(id) {
     this.selectedId = id;
@@ -67,7 +74,7 @@ export class MidiInput extends Emitter {
   }
 
   handleMessage(input, event) {
-    if (this.selectedId !== 'all' && input.id !== this.selectedId) return;
+    if (this.activeId !== 'all' && input.id !== this.activeId) return;
     const [status, d1, d2] = event.data;
     const type = status & 0xf0;
     if (type === 0x90 && d2 > 0) this.noteOn(d1, d2, 'midi');

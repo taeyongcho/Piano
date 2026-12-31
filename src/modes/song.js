@@ -147,15 +147,12 @@ export default {
       collectEvents(practiced);
     }
 
-    /** 자판 말고는 칠 방법이 없는 상황인지. 전자피아노가 있거나 터치 기기면 모든 건반을 칠 수 있다. */
-    const typingOnly = () => ctx.settings.keyHints && !ctx.input.inputs.length;
-
     /**
      * 직접 칠 음을 모은다. 자판이 안 닿는 음은 앱이 대신 친다 — 안 그러면
      * 기다림 모드가 칠 수 없는 음을 영영 기다리며 멈춰 버린다.
      */
     function collectEvents(practiced = practicedNotes()) {
-      const reachable = typingOnly() ? typingKeyHints(ctx.input.keyboardOctave) : null;
+      const reachable = ctx.typingOnly() ? typingKeyHints(ctx.input.keyboardOctave) : null;
       for (const note of state.notes) note.auto = false;
       for (const note of practiced) note.auto = reachable !== null && !reachable.has(note.midi);
       const autoCount = practiced.filter((n) => n.auto).length;

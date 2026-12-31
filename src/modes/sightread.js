@@ -2,6 +2,7 @@
 
 import { h, panel, field, select, button, toggle, flashArea, pick, randInt } from '../ui.js';
 import { renderStaff } from '../staff.js';
+import { bestTypingOctave, TYPING_SPAN } from '../keymap.js';
 import { SCALES, noteLabel, keySignature, MAJOR_KEYS, MINOR_KEYS, pretty, diatonicChords } from '../theory.js';
 
 const CLEF_RANGES = {
@@ -42,6 +43,7 @@ export default {
     let askedAt = 0;
     let wrongCount = 0;
     let answered = false;
+    let shownRange = '';
 
     const sig = () => keySignature(opts.tonic, opts.mode);
     const scaleKey = () => (opts.mode === 'minor' ? 'natural_minor' : 'major');
@@ -57,8 +59,31 @@ export default {
       return SCALES[scaleKey()].iv.map((i) => (tonicPc() + i) % 12);
     }
 
-    function newQuestion() {
+    /** 문제를 낼 음역. 보표의 음역 가운데 지금 쓰는 악기로 칠 수 있는 만큼만 낸다. */
+    function questionRange() {
       const [low, high] = CLEF_RANGES[opts.clef];
+      if (ctx.typingOnly()) {
+        const all = Array.from({ length: high - low + 1 }, (_, i) => low + i);
+        const octave = bestTypingOctave(all);
+        ctx.useTypingOctave(octave);
+        const base = (octave + 1) * 12;
+        return [Math.max(low, base), Math.min(high, base + TYPING_SPAN)];
+      }
+      // 폰에서 다 보여 주면 건반이 너무 가늘어진다.
+      return ctx.touchPrimary && opts.clef === 'grand' ? [48, 79] : [low, high];
+    }
+
+    /** 답이 화면 건반 밖에 있으면 힌트를 봐도 찾을 수 없으므로 건반을 음역에 맞춘다. */
+    function fitKeyboard() {
+      const range = questionRange().join();
+      if (range === shownRange) return;
+      shownRange = range;
+      ctx.setKeyboardRange(...questionRange());
+    }
+
+    function newQuestion() {
+      fitKeyboard();
+      const [low, high] = questionRange();
       const pcs = allowedPitchClasses();
 
       if (opts.kind === 'triad') {
@@ -120,7 +145,7 @@ export default {
       ctx.stats.record({ correct: wrongCount === 0 ? 1 : 0, attempts: 1 });
       updateScore();
       draw('ok');
-      setTimeout(() => { if (answered) newQuestion(); }, 550);
+      ctx.after(550, () => { if (answered) newQuestion(); });
     }
 
     ctx.on('noteon', ({ midi }) => {
@@ -131,7 +156,7 @@ export default {
         updateScore();
         flash.show(`${noteLabel(midi, { style: 'en', sig: sig(), withOctave: true })} — 다시`, 'err', 900);
         draw('err');
-        setTimeout(() => { if (!answered) draw('pending'); }, 350);
+        ctx.after(350, () => { if (!answered) draw('pending'); });
         if (wrongCount >= opts.hintAfter) ctx.keyboard.setTargets(target);
         return;
       }
@@ -203,6 +228,6 @@ export default {
     updateScore();
     newQuestion();
 
-    return () => ctx.keyboard.setTargets([]);
+    return () => { ctx.keyboard.setTargets([]); ctx.resetKeyboardRange(); };
   },
 };

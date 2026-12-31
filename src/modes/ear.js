@@ -25,6 +25,7 @@ export default {
     let question = null;
     let answered = false;
     let wrong = 0;
+    const found = new Set(); // 음정 문제에서 지금까지 맞게 친 음
 
     const melodyRunner = new SequenceRunner({
       onStep: (step) => { if (step) ctx.keyboard.setTargets([]); },
@@ -66,7 +67,7 @@ export default {
       ctx.stats.record({ correct: ok && wrong === 0 ? 1 : 0, attempts: 1 });
       updateScore();
       subEl.textContent = question.answerText;
-      setTimeout(newQuestion, ok ? 800 : 2000);
+      ctx.after(ok ? 800 : 2000, newQuestion);
     }
 
     function play() {
@@ -79,12 +80,13 @@ export default {
     function newQuestion() {
       answered = false;
       wrong = 0;
+      found.clear();
       answerArea.replaceChildren();
       ctx.keyboard.setTargets([]);
       ctx.keyboard.releaseAll();
 
       if (opts.task === 'interval') {
-        const base = randInt(55, 67);
+        const base = randInt(55, ctx.typingOnly() ? 62 : 67);   // 자판은 74(D5)까지만 닿는다
         const semis = randInt(1, opts.maxInterval);
         question = {
           type: 'interval',
@@ -134,7 +136,7 @@ export default {
         melodyRunner.load(notes.map((n) => ({ notes: [n] })));
       }
 
-      setTimeout(play, 350);
+      ctx.after(350, play);
     }
 
     ctx.on('noteon', ({ midi, time }) => {
@@ -148,7 +150,9 @@ export default {
         flash.show('아니에요, 다시', 'err', 800);
         return;
       }
-      if (question.notes.every((n) => ctx.input.held.has(n))) resolve(true);
+      // 두 음을 차례로 들려주므로, 차례로 쳐도 함께 눌러도 맞은 것으로 본다.
+      found.add(midi);
+      if (question.notes.every((n) => found.has(n))) resolve(true);
     });
     ctx.on('noteoff', ({ midi }) => melodyRunner.noteOff(midi));
 
@@ -177,6 +181,7 @@ export default {
       ),
     );
 
+    if (ctx.typingOnly()) ctx.useTypingOctave(3);
     updateScore();
     newQuestion();
 

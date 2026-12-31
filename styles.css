@@ -397,3 +397,9 @@ input[type="number"].input { width: 76px; }
   .lesson-panel .readout { order: -2; padding-top: 0; }
   .lesson-panel .progress { order: -1; margin-bottom: 10px; }
 }
+
+/* 떨어지는 노트의 색이 어느 손인지 알려 주는 줄 */
+.hand-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; color: var(--text-dim); }
+.swatch { width: 11px; height: 11px; border-radius: 3px; }
+.swatch-left { background: #2e9e74; }
+.swatch-right { background: #4f7fe8; margin-left: 8px; }

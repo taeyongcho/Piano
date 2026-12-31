@@ -9,7 +9,7 @@ import { BUILT_IN_SONGS, buildSong } from '../songs.js';
 import { FallingNotes } from '../falling.js';
 import { computeKeyLayout } from '../keyboard.js';
 import { noteLabel } from '../theory.js';
-import { bestTypingOctave } from '../keymap.js';
+import { bestTypingOctave, typingKeyHints } from '../keymap.js';
 
 const HIT_WINDOW = 0.4;   // 따라치기에서 정답으로 쳐주는 시간 폭(초)
 
@@ -70,6 +70,11 @@ export default {
     const flash = flashArea();
     const scoreEl = h('div', { class: 'stats-row' });
     const handInfo = h('span', { class: 'hint-inline' }, '');
+    const autoInfo = h('span', {}, '');
+    const legend = h('div', { class: 'hand-legend' },
+      h('span', { class: 'swatch swatch-left' }), '왼손',
+      h('span', { class: 'swatch swatch-right' }), '오른손',
+      autoInfo);
     const speedLabel = h('span', { class: 'pill' }, '100%');
     const fileInput = h('input', { type: 'file', accept: '.mid,.midi,audio/midi', class: 'hidden-input', onChange: onFilePicked });
 
@@ -132,12 +137,30 @@ export default {
       rebuildPractice();
     }
 
+    const practicedNotes = () => (state.hand === 'both'
+      ? state.notes
+      : state.notes.filter((n) => n.hand === state.hand));
+
     function rebuildPractice() {
-      const practiced = state.hand === 'both'
-        ? state.notes
-        : state.notes.filter((n) => n.hand === state.hand);
-      state.events = groupIntoEvents(practiced);
+      const practiced = practicedNotes();
       alignTypingKeys(practiced);
+      collectEvents(practiced);
+    }
+
+    /** 자판 말고는 칠 방법이 없는 상황인지. 전자피아노가 있거나 터치 기기면 모든 건반을 칠 수 있다. */
+    const typingOnly = () => ctx.settings.keyHints && !ctx.input.inputs.length;
+
+    /**
+     * 직접 칠 음을 모은다. 자판이 안 닿는 음은 앱이 대신 친다 — 안 그러면
+     * 기다림 모드가 칠 수 없는 음을 영영 기다리며 멈춰 버린다.
+     */
+    function collectEvents(practiced = practicedNotes()) {
+      const reachable = typingOnly() ? typingKeyHints(ctx.input.keyboardOctave) : null;
+      for (const note of state.notes) note.auto = false;
+      for (const note of practiced) note.auto = reachable !== null && !reachable.has(note.midi);
+      const autoCount = practiced.filter((n) => n.auto).length;
+      autoInfo.textContent = autoCount ? ` · 흐린 음 ${autoCount}개는 자판이 안 닿아 앱이 대신 칩니다` : '';
+      state.events = groupIntoEvents(practiced.filter((n) => !n.auto));
       resetRuntime();
     }
 
@@ -156,6 +179,11 @@ export default {
         ? bestTypingOctave(left.length ? left : practiced.map((n) => n.midi))
         : bestTypingOctave(right.length ? right : practiced.map((n) => n.midi), left);
       if (octave !== null) ctx.input.setKeyboardOctave(octave);
+    }
+
+    // 옥타브를 직접 옮기거나, 피아노를 꽂거나, 자판 글자를 끄면 칠 수 있는 음이 달라진다.
+    for (const event of ['octave', 'devices', 'keyhints']) {
+      ctx.on(event, () => { if (state.raw) collectEvents(); });
     }
 
     function resetRuntime() {
@@ -184,6 +212,7 @@ export default {
         if (!parsed.notes.length) throw new Error('이 파일에는 음표가 없습니다.');
         parsed.name = parsed.name || file.name.replace(/\.midi?$/i, '');
         loadParsed(parsed);
+        songPicker.value = '';
       } catch (err) {
         flash.show(`불러오지 못했습니다: ${err.message}`, 'err', 4000);
       }
@@ -192,10 +221,19 @@ export default {
     // ── 재생 ────────────────────────────────────────────────────────────────
     function togglePlay() {
       if (!state.raw) { flash.show('먼저 곡을 고르세요', 'warn'); return; }
+      // 끝까지 간 뒤 다시 누르면 처음부터. 안 그러면 곧바로 또 끝나면서 기록만 한 번 더 쌓인다.
+      if (!state.playing && state.time >= state.raw.duration) seek(state.loopA ?? 0);
       state.playing = !state.playing;
-      if (state.playing) ctx.synth.ensure();
+      if (state.playing) { ctx.synth.ensure(); bringLaneIntoView(); }
       else releaseAllSounding();
       playBtn.textContent = state.playing ? '⏸ 멈춤' : '▶ 재생';
+    }
+
+    /** 노트 길의 아래 끝(칠 순간을 알리는 선)이 건반 바에 가리지 않게 맞춘다. */
+    function bringLaneIntoView() {
+      const lane = dropZone.getBoundingClientRect();
+      const gap = lane.bottom - ctx.keyboard.el.parentElement.getBoundingClientRect().top;
+      if (gap > 0 || lane.top < 0) window.scrollBy({ top: gap, behavior: 'smooth' });
     }
 
     function stop() {
@@ -216,7 +254,7 @@ export default {
 
     /** 이 음표를 앱이 대신 쳐줘야 하는가? */
     function isAccompaniment(note) {
-      if (state.practiceMode === 'listen') return true;
+      if (state.practiceMode === 'listen' || note.auto) return true;
       return state.hand !== 'both' && note.hand !== state.hand;
     }
 
@@ -456,18 +494,20 @@ export default {
       );
     }
 
+    const songPicker = select(
+      // 쉬운 것부터 쌓여 있으므로 난이도를 같이 보여 준다.
+      [{ value: '', label: '기본 곡 고르기…' },
+        ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: `${s.title} — ${s.level}` }))],
+      BUILT_IN_SONGS[0].id,
+      (v) => { const def = BUILT_IN_SONGS.find((s) => s.id === v); if (def) loadParsed(buildSong(def)); },
+    );
+
     root.append(
       panel(null,
         h('div', { class: 'row gap wrap song-head' },
           h('div', {}, titleEl, metaEl),
           h('div', { class: 'row gap' },
-            select(
-              // 쉬운 것부터 쌓여 있으므로 난이도를 같이 보여 준다.
-              [{ value: '', label: '기본 곡 고르기…' },
-                ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: `${s.title} — ${s.level}` }))],
-              '',
-              (v) => { const def = BUILT_IN_SONGS.find((s) => s.id === v); if (def) loadParsed(buildSong(def)); },
-            ),
+            songPicker,
             button('MIDI 파일 열기', () => fileInput.click()),
           ),
         ),
@@ -484,6 +524,7 @@ export default {
               onInput: (e) => { state.speed = Number(e.target.value) / 100; speedLabel.textContent = `${e.target.value}%`; },
             }),
             speedLabel),
+          legend,
         ),
         progress,
         dropZone,
@@ -522,6 +563,7 @@ export default {
     renderSplitRow();
     updateScore();
     updateLoopBand();
+    loadParsed(buildSong(BUILT_IN_SONGS[0]));   // 들어오자마자 재생만 누르면 되게
     runtime.raf = requestAnimationFrame(frame);
 
     return () => {

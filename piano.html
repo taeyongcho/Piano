@@ -412,6 +412,12 @@ input[type="number"].input { width: 76px; }
   .lesson-panel .progress { order: -1; margin-bottom: 10px; }
 }
 
+/* 떨어지는 노트의 색이 어느 손인지 알려 주는 줄 */
+.hand-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; color: var(--text-dim); }
+.swatch { width: 11px; height: 11px; border-radius: 3px; }
+.swatch-left { background: #2e9e74; }
+.swatch-right { background: #4f7fe8; margin-left: 8px; }
+
   </style>
 </head>
 <!--
@@ -590,8 +596,9 @@ const keyboardBar = h('div', { class: 'keyboard-bar' },
       settings.keyHints = on;
       saveSettings();
       applyKeyHints();
+      input.emit('keyhints', on);
     }),
-    h('span', { class: 'hint-inline' }, '전자피아노가 없다면 컴퓨터 자판으로 칠 수 있어요 — 아랫줄 Z X C V B(와 S D G H J), 윗줄 Q W E R T(와 2 3 5 6 7)가 한 옥타브 위. -/+ 로 옥타브 이동.'),
+    h('span', { class: 'hint-inline' }, '건반에 적힌 글자를 컴퓨터 자판으로 치세요. -/+ 로 옥타브 이동.'),
     button('모든 소리 끄기', () => { input.panic(); synth.allOff(); keyboard.releaseAll(); }),
   ),
   keyboardEl,
@@ -2479,7 +2486,7 @@ const { BUILT_IN_SONGS, buildSong } = __req("src/songs.js");
 const { FallingNotes } = __req("src/falling.js");
 const { computeKeyLayout } = __req("src/keyboard.js");
 const { noteLabel } = __req("src/theory.js");
-const { bestTypingOctave } = __req("src/keymap.js");
+const { bestTypingOctave, typingKeyHints } = __req("src/keymap.js");
 
 const HIT_WINDOW = 0.4;   // 따라치기에서 정답으로 쳐주는 시간 폭(초)
 
@@ -2540,6 +2547,11 @@ const __default = {
     const flash = flashArea();
     const scoreEl = h('div', { class: 'stats-row' });
     const handInfo = h('span', { class: 'hint-inline' }, '');
+    const autoInfo = h('span', {}, '');
+    const legend = h('div', { class: 'hand-legend' },
+      h('span', { class: 'swatch swatch-left' }), '왼손',
+      h('span', { class: 'swatch swatch-right' }), '오른손',
+      autoInfo);
     const speedLabel = h('span', { class: 'pill' }, '100%');
     const fileInput = h('input', { type: 'file', accept: '.mid,.midi,audio/midi', class: 'hidden-input', onChange: onFilePicked });
 
@@ -2602,12 +2614,30 @@ const __default = {
       rebuildPractice();
     }
 
+    const practicedNotes = () => (state.hand === 'both'
+      ? state.notes
+      : state.notes.filter((n) => n.hand === state.hand));
+
     function rebuildPractice() {
-      const practiced = state.hand === 'both'
-        ? state.notes
-        : state.notes.filter((n) => n.hand === state.hand);
-      state.events = groupIntoEvents(practiced);
+      const practiced = practicedNotes();
       alignTypingKeys(practiced);
+      collectEvents(practiced);
+    }
+
+    /** 자판 말고는 칠 방법이 없는 상황인지. 전자피아노가 있거나 터치 기기면 모든 건반을 칠 수 있다. */
+    const typingOnly = () => ctx.settings.keyHints && !ctx.input.inputs.length;
+
+    /**
+     * 직접 칠 음을 모은다. 자판이 안 닿는 음은 앱이 대신 친다 — 안 그러면
+     * 기다림 모드가 칠 수 없는 음을 영영 기다리며 멈춰 버린다.
+     */
+    function collectEvents(practiced = practicedNotes()) {
+      const reachable = typingOnly() ? typingKeyHints(ctx.input.keyboardOctave) : null;
+      for (const note of state.notes) note.auto = false;
+      for (const note of practiced) note.auto = reachable !== null && !reachable.has(note.midi);
+      const autoCount = practiced.filter((n) => n.auto).length;
+      autoInfo.textContent = autoCount ? ` · 흐린 음 ${autoCount}개는 자판이 안 닿아 앱이 대신 칩니다` : '';
+      state.events = groupIntoEvents(practiced.filter((n) => !n.auto));
       resetRuntime();
     }
 
@@ -2626,6 +2656,11 @@ const __default = {
         ? bestTypingOctave(left.length ? left : practiced.map((n) => n.midi))
         : bestTypingOctave(right.length ? right : practiced.map((n) => n.midi), left);
       if (octave !== null) ctx.input.setKeyboardOctave(octave);
+    }
+
+    // 옥타브를 직접 옮기거나, 피아노를 꽂거나, 자판 글자를 끄면 칠 수 있는 음이 달라진다.
+    for (const event of ['octave', 'devices', 'keyhints']) {
+      ctx.on(event, () => { if (state.raw) collectEvents(); });
     }
 
     function resetRuntime() {
@@ -2654,6 +2689,7 @@ const __default = {
         if (!parsed.notes.length) throw new Error('이 파일에는 음표가 없습니다.');
         parsed.name = parsed.name || file.name.replace(/\.midi?$/i, '');
         loadParsed(parsed);
+        songPicker.value = '';
       } catch (err) {
         flash.show(`불러오지 못했습니다: ${err.message}`, 'err', 4000);
       }
@@ -2662,10 +2698,19 @@ const __default = {
     // ── 재생 ────────────────────────────────────────────────────────────────
     function togglePlay() {
       if (!state.raw) { flash.show('먼저 곡을 고르세요', 'warn'); return; }
+      // 끝까지 간 뒤 다시 누르면 처음부터. 안 그러면 곧바로 또 끝나면서 기록만 한 번 더 쌓인다.
+      if (!state.playing && state.time >= state.raw.duration) seek(state.loopA ?? 0);
       state.playing = !state.playing;
-      if (state.playing) ctx.synth.ensure();
+      if (state.playing) { ctx.synth.ensure(); bringLaneIntoView(); }
       else releaseAllSounding();
       playBtn.textContent = state.playing ? '⏸ 멈춤' : '▶ 재생';
+    }
+
+    /** 노트 길의 아래 끝(칠 순간을 알리는 선)이 건반 바에 가리지 않게 맞춘다. */
+    function bringLaneIntoView() {
+      const lane = dropZone.getBoundingClientRect();
+      const gap = lane.bottom - ctx.keyboard.el.parentElement.getBoundingClientRect().top;
+      if (gap > 0 || lane.top < 0) window.scrollBy({ top: gap, behavior: 'smooth' });
     }
 
     function stop() {
@@ -2686,7 +2731,7 @@ const __default = {
 
     /** 이 음표를 앱이 대신 쳐줘야 하는가? */
     function isAccompaniment(note) {
-      if (state.practiceMode === 'listen') return true;
+      if (state.practiceMode === 'listen' || note.auto) return true;
       return state.hand !== 'both' && note.hand !== state.hand;
     }
 
@@ -2926,18 +2971,20 @@ const __default = {
       );
     }
 
+    const songPicker = select(
+      // 쉬운 것부터 쌓여 있으므로 난이도를 같이 보여 준다.
+      [{ value: '', label: '기본 곡 고르기…' },
+        ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: `${s.title} — ${s.level}` }))],
+      BUILT_IN_SONGS[0].id,
+      (v) => { const def = BUILT_IN_SONGS.find((s) => s.id === v); if (def) loadParsed(buildSong(def)); },
+    );
+
     root.append(
       panel(null,
         h('div', { class: 'row gap wrap song-head' },
           h('div', {}, titleEl, metaEl),
           h('div', { class: 'row gap' },
-            select(
-              // 쉬운 것부터 쌓여 있으므로 난이도를 같이 보여 준다.
-              [{ value: '', label: '기본 곡 고르기…' },
-                ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: `${s.title} — ${s.level}` }))],
-              '',
-              (v) => { const def = BUILT_IN_SONGS.find((s) => s.id === v); if (def) loadParsed(buildSong(def)); },
-            ),
+            songPicker,
             button('MIDI 파일 열기', () => fileInput.click()),
           ),
         ),
@@ -2954,6 +3001,7 @@ const __default = {
               onInput: (e) => { state.speed = Number(e.target.value) / 100; speedLabel.textContent = `${e.target.value}%`; },
             }),
             speedLabel),
+          legend,
         ),
         progress,
         dropZone,
@@ -2992,6 +3040,7 @@ const __default = {
     renderSplitRow();
     updateScore();
     updateLoopBand();
+    loadParsed(buildSong(BUILT_IN_SONGS[0]));   // 들어오자마자 재생만 누르면 되게
     runtime.raf = requestAnimationFrame(frame);
 
     return () => {
@@ -3153,7 +3202,7 @@ class PianoKeyboard {
     this.keyHints = null;    // MIDI → 자판 글자
     this.keys = new Map();
     this.targets = new Set();
-    this.pointerNote = null;
+    this.pointers = new Map(); // 손가락(pointerId) → 누르고 있는 MIDI 번호
     this.render();
     this.attachPointer();
   }
@@ -3245,27 +3294,32 @@ class PianoKeyboard {
       const midi = el?.dataset?.midi;
       return midi === undefined ? null : Number(midi);
     };
+    // 손가락마다 따로 기억한다. 하나만 기억하면 두 번째 손가락이 첫 번째를 덮어써서
+    // 화음을 친 뒤 손을 떼도 건반 하나가 눌린 채 남는다.
+    const lift = (pointerId) => {
+      const midi = this.pointers.get(pointerId);
+      if (midi === undefined) return;
+      this.pointers.delete(pointerId);
+      // 같은 건반을 다른 손가락이 아직 누르고 있으면 소리를 끊지 않는다.
+      if (![...this.pointers.values()].includes(midi)) this.onNoteOff?.(midi);
+    };
     this.el.addEventListener('pointerdown', (e) => {
       const midi = noteAt(e);
       if (midi === null) return;
       e.preventDefault();
       this.el.setPointerCapture?.(e.pointerId);
-      this.pointerNote = midi;
+      this.pointers.set(e.pointerId, midi);
       this.onNoteOn?.(midi);
     });
     this.el.addEventListener('pointermove', (e) => {
-      if (this.pointerNote === null) return;
+      if (!this.pointers.has(e.pointerId)) return;
       const midi = noteAt(e);
-      if (midi === null || midi === this.pointerNote) return;
-      this.onNoteOff?.(this.pointerNote);
-      this.pointerNote = midi;
+      if (midi === null || midi === this.pointers.get(e.pointerId)) return;
+      lift(e.pointerId);
+      this.pointers.set(e.pointerId, midi);
       this.onNoteOn?.(midi);
     });
-    const end = () => {
-      if (this.pointerNote === null) return;
-      this.onNoteOff?.(this.pointerNote);
-      this.pointerNote = null;
-    };
+    const end = (e) => lift(e.pointerId);
     this.el.addEventListener('pointerup', end);
     this.el.addEventListener('pointercancel', end);
     this.el.addEventListener('pointerleave', end);
@@ -3462,7 +3516,7 @@ class FallingNotes {
       const isOtherHand = practiceHand !== 'both' && note.hand !== practiceHand;
       const black = key.black;
       let palette;
-      if (dimOtherHand && isOtherHand) palette = COLORS.muted;
+      if (note.auto || (dimOtherHand && isOtherHand)) palette = COLORS.muted;
       else if (note.hand === 'left') palette = black ? COLORS.leftBlack : COLORS.left;
       else palette = black ? COLORS.rightBlack : COLORS.right;
 
@@ -3512,9 +3566,11 @@ __exports(__x, {FallingNotes: FallingNotes});
 //
 // 표기: [시작 박, 길이(박), 음높이] — 음높이는 MIDI 번호. 60 = 가운데 도(C4)
 
-const C3 = [48, 52, 55];  // 도미솔 (다장조)
-const F2 = [41, 45, 48];  // 파라도
-const G2 = [43, 47, 50];  // 솔시레
+// 왼손 화음은 모두 C3–B3 안에 둔다. 컴퓨터 자판 아랫줄이 딱 그 한 옥타브라서,
+// 더 낮게 잡으면 전자피아노 없이는 칠 수 없는 곡이 된다. 손을 거의 안 옮겨도 되는 덤도 있다.
+const C3 = [48, 52, 55];  // 도미솔
+const F3 = [48, 53, 57];  // 도파라 (파라도의 자리바꿈)
+const G3 = [50, 55, 59];  // 레솔시 (솔시레의 자리바꿈)
 
 /** 한 손 화음을 [시작, 길이, 음] 목록으로 펼친다. */
 const chord = (beat, length, notes) => notes.map((midi) => [beat, length, midi]);
@@ -3552,9 +3608,9 @@ const twinkleRight = line(0, [
   [62, Q], [62, Q], [60, H],
 ]);
 const twinkleLeftPlan = [
-  [C3, C3], [F2, C3], [F2, C3], [G2, C3],
-  [C3, F2], [C3, G2], [C3, F2], [C3, G2],
-  [C3, C3], [F2, C3], [F2, C3], [G2, C3],
+  [C3, C3], [F3, C3], [F3, C3], [G3, C3],
+  [C3, F3], [C3, G3], [C3, F3], [C3, G3],
+  [C3, C3], [F3, C3], [F3, C3], [G3, C3],
 ];
 const twinkleLeft = twinkleLeftPlan.flatMap((bar, i) =>
   bar.flatMap((notes, half) => chord(i * 4 + half * 2, H, notes)));
@@ -3571,8 +3627,8 @@ const odeRight = line(0, [
   [62, DQ], [60, E], [60, H],
 ]);
 const odeLeftPlan = [
-  [C3, C3], [C3, G2], [C3, G2], [G2, G2],
-  [C3, C3], [C3, G2], [C3, G2], [G2, C3],
+  [C3, C3], [C3, G3], [C3, G3], [G3, G3],
+  [C3, C3], [C3, G3], [C3, G3], [G3, C3],
 ];
 const odeLeft = odeLeftPlan.flatMap((bar, i) =>
   bar.flatMap((notes, half) => chord(i * 4 + half * 2, H, notes)));
@@ -3588,7 +3644,7 @@ const planeRight = line(0, [
   [62, Q], [62, Q], [64, Q], [62, Q],
   [60, W],
 ]);
-const planeLeftPlan = [C3, C3, G2, C3, C3, C3, G2, C3];
+const planeLeftPlan = [C3, C3, G3, C3, C3, C3, G3, C3];
 const planeLeft = planeLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
 // ── 달빛에 (Au clair de la lune · 프랑스 민요) ─────────────────────────────
@@ -3603,8 +3659,8 @@ const moonRight = line(0, [
   [60, Q], [64, Q], [62, Q], [62, Q],
   [60, W],
 ]);
-const moonLeftPlan = [[C3, C3], [C3, G2], [C3, G2], [C3, C3],
-                      [C3, C3], [C3, G2], [C3, G2], [C3, C3]];
+const moonLeftPlan = [[C3, C3], [C3, G3], [C3, G3], [C3, C3],
+                      [C3, C3], [C3, G3], [C3, G3], [C3, C3]];
 const moonLeft = moonLeftPlan.flatMap((bar, i) =>
   bar.flatMap((notes, half) => chord(i * 4 + half * 2, H, notes)));
 
@@ -3619,7 +3675,7 @@ const butterflyRight = line(0, [
   [60, Q], [64, Q], [67, Q], [67, Q],
   [64, W],
 ]);
-const butterflyLeftPlan = [C3, G2, C3, G2, C3, G2, C3, C3];
+const butterflyLeftPlan = [C3, G3, C3, G3, C3, G3, C3, C3];
 const butterflyLeft = butterflyLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
 // ── 런던 다리 (London Bridge · 영국 전래) ──────────────────────────────────
@@ -3633,7 +3689,7 @@ const bridgeRight = line(0, [
   [62, H], [67, H],
   [64, H], [60, H],
 ]);
-const bridgeLeftPlan = [C3, C3, G2, C3, C3, C3, G2, C3];
+const bridgeLeftPlan = [C3, C3, G3, C3, C3, C3, G3, C3];
 const bridgeLeft = bridgeLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
 // ── 징글벨 (Jingle Bells · J. Pierpont, 1857) ──────────────────────────────
@@ -3647,26 +3703,28 @@ const jingleRight = line(0, [
   [64, Q], [62, Q], [62, Q], [64, Q],
   [62, H], [67, H],
 ]);
-const jingleLeftPlan = [C3, C3, C3, C3, F2, F2, C3, G2];
+const jingleLeftPlan = [C3, C3, C3, C3, F3, F3, C3, G3];
 const jingleLeft = jingleLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
 // ── 엘리제를 위하여 (베토벤) ───────────────────────────────────────────────
-// 첫 여덟 마디를 3/4로 간단히 줄였다. 검은건반(레♯·솔♯)이 처음 나오는 곡.
-const Am = [45, 52, 57];  // 라 미 라
-const Em = [40, 52, 56];  // 미 미 솔♯
+// 첫 여덟 마디. 원곡은 3/8박자 16분음표인데, 읽기 쉽게 길이를 두 배로 늘려 3/4로 적었다.
+// 첫 마디는 두 박을 쉬고 "미 레♯" 만 나오는 여린내기다.
 const eliseRight = line(0, [
-  [76, E], [75, E], [76, E], [75, E], [76, E], [71, E],
-  [74, E], [72, E], [69, Q], [null, E], [60, E],
-  [64, E], [69, E], [71, Q], [null, E], [64, E],
-  [68, E], [71, E], [72, Q], [null, E], [76, E],
-  [75, E], [76, E], [75, E], [76, E], [71, E], [74, E],
-  [72, E], [69, Q], [null, E], [60, E], [64, E],
-  [69, E], [71, Q], [null, E], [64, E], [72, E],
-  [71, E], [69, 2.5],
+  [null, 2], [76, E], [75, E],
+  [76, E], [75, E], [76, E], [71, E], [74, E], [72, E],
+  [69, Q], [null, E], [60, E], [64, E], [69, E],
+  [71, Q], [null, E], [64, E], [68, E], [71, E],
+  [72, Q], [null, E], [64, E], [76, E], [75, E],
+  [76, E], [75, E], [76, E], [71, E], [74, E], [72, E],
+  [69, Q], [null, E], [60, E], [64, E], [69, E],
+  [71, Q], [null, E], [64, E], [72, E], [71, E],
+  [69, 3],
 ]);
-const eliseLeftPlan = [null, Am, Em, Am, null, Am, Em, Am];
-const eliseLeft = eliseLeftPlan.flatMap((notes, i) =>
-  (notes ? chord(i * 3, 3, notes) : []));
+const Am = [45, 52, 57];   // 라 미 라
+const E7 = [40, 52, 56];   // 미 미 솔♯
+// 왼손은 오른손이 쉬는 자리를 펼친화음으로 메운다.
+const eliseLeft = [[2, Am], [3, E7], [4, Am], [6, Am], [7, E7], [8, Am]].flatMap(([bar, notes]) =>
+  line(bar * 3, notes.map((midi, i) => [midi, i === 2 && bar === 8 ? 2 : E])));
 
 const BUILT_IN_SONGS = [
   {
@@ -3755,7 +3813,7 @@ const BUILT_IN_SONGS = [
     timeSignature: { numerator: 3, denominator: 4 },
     right: eliseRight,
     left: eliseLeft,
-    note: '첫 여덟 마디를 줄인 편곡입니다. 검은건반(레♯·솔♯)이 처음 나오고, 왼손이 화음으로 받칩니다.',
+    note: '첫 여덟 마디입니다. 검은건반(레♯·솔♯)이 처음 나오고, 두 손이 번갈아 이어 칩니다.',
   },
 ];
 
@@ -4994,6 +5052,10 @@ __exports(__x, {Metronome: Metronome, TapTempo: TapTempo});
 
 const { KEY_MAP } = __req("src/keymap.js");
 
+/** 글자를 입력하는 칸인지. 슬라이더·체크박스는 글자를 받지 않으므로 해당하지 않는다. */
+const isTextField = (el) => el?.tagName === 'TEXTAREA'
+  || (el?.tagName === 'INPUT' && !['range', 'checkbox', 'file', 'button'].includes(el.type));
+
 class Emitter {
   constructor() { this.handlers = new Map(); }
   on(type, fn) {
@@ -5082,13 +5144,14 @@ class MidiInput extends Emitter {
   attachComputerKeyboard(target = window) {
     const down = (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-      const tag = e.target?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (isTextField(e.target)) return;
       if (e.code === 'Minus' || e.code === 'BracketLeft') { this.shiftOctave(-1); e.preventDefault(); return; }
       if (e.code === 'Equal' || e.code === 'BracketRight') { this.shiftOctave(1); e.preventDefault(); return; }
       const offset = KEY_MAP[e.code];
       if (offset === undefined) return;
       e.preventDefault();
+      // 목록을 고른 뒤에는 초점이 거기 남는다. 그대로 두면 글자가 목록 검색에 쓰이므로 건반으로 돌려준다.
+      if (e.target?.tagName === 'SELECT') e.target.blur();
       const midi = (this.keyboardOctave + 1) * 12 + offset;
       if (this.pressedKeys.has(e.code)) return;
       this.pressedKeys.add(e.code);

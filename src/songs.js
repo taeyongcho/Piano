@@ -3,9 +3,11 @@
 //
 // 표기: [시작 박, 길이(박), 음높이] — 음높이는 MIDI 번호. 60 = 가운데 도(C4)
 
-const C3 = [48, 52, 55];  // 도미솔 (다장조)
-const F2 = [41, 45, 48];  // 파라도
-const G2 = [43, 47, 50];  // 솔시레
+// 왼손 화음은 모두 C3–B3 안에 둔다. 컴퓨터 자판 아랫줄이 딱 그 한 옥타브라서,
+// 더 낮게 잡으면 전자피아노 없이는 칠 수 없는 곡이 된다. 손을 거의 안 옮겨도 되는 덤도 있다.
+const C3 = [48, 52, 55];  // 도미솔
+const F3 = [48, 53, 57];  // 도파라 (파라도의 자리바꿈)
+const G3 = [50, 55, 59];  // 레솔시 (솔시레의 자리바꿈)
 
 /** 한 손 화음을 [시작, 길이, 음] 목록으로 펼친다. */
 const chord = (beat, length, notes) => notes.map((midi) => [beat, length, midi]);
@@ -43,9 +45,9 @@ const twinkleRight = line(0, [
   [62, Q], [62, Q], [60, H],
 ]);
 const twinkleLeftPlan = [
-  [C3, C3], [F2, C3], [F2, C3], [G2, C3],
-  [C3, F2], [C3, G2], [C3, F2], [C3, G2],
-  [C3, C3], [F2, C3], [F2, C3], [G2, C3],
+  [C3, C3], [F3, C3], [F3, C3], [G3, C3],
+  [C3, F3], [C3, G3], [C3, F3], [C3, G3],
+  [C3, C3], [F3, C3], [F3, C3], [G3, C3],
 ];
 const twinkleLeft = twinkleLeftPlan.flatMap((bar, i) =>
   bar.flatMap((notes, half) => chord(i * 4 + half * 2, H, notes)));
@@ -62,8 +64,8 @@ const odeRight = line(0, [
   [62, DQ], [60, E], [60, H],
 ]);
 const odeLeftPlan = [
-  [C3, C3], [C3, G2], [C3, G2], [G2, G2],
-  [C3, C3], [C3, G2], [C3, G2], [G2, C3],
+  [C3, C3], [C3, G3], [C3, G3], [G3, G3],
+  [C3, C3], [C3, G3], [C3, G3], [G3, C3],
 ];
 const odeLeft = odeLeftPlan.flatMap((bar, i) =>
   bar.flatMap((notes, half) => chord(i * 4 + half * 2, H, notes)));
@@ -79,7 +81,7 @@ const planeRight = line(0, [
   [62, Q], [62, Q], [64, Q], [62, Q],
   [60, W],
 ]);
-const planeLeftPlan = [C3, C3, G2, C3, C3, C3, G2, C3];
+const planeLeftPlan = [C3, C3, G3, C3, C3, C3, G3, C3];
 const planeLeft = planeLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
 // ── 달빛에 (Au clair de la lune · 프랑스 민요) ─────────────────────────────
@@ -94,8 +96,8 @@ const moonRight = line(0, [
   [60, Q], [64, Q], [62, Q], [62, Q],
   [60, W],
 ]);
-const moonLeftPlan = [[C3, C3], [C3, G2], [C3, G2], [C3, C3],
-                      [C3, C3], [C3, G2], [C3, G2], [C3, C3]];
+const moonLeftPlan = [[C3, C3], [C3, G3], [C3, G3], [C3, C3],
+                      [C3, C3], [C3, G3], [C3, G3], [C3, C3]];
 const moonLeft = moonLeftPlan.flatMap((bar, i) =>
   bar.flatMap((notes, half) => chord(i * 4 + half * 2, H, notes)));
 
@@ -110,7 +112,7 @@ const butterflyRight = line(0, [
   [60, Q], [64, Q], [67, Q], [67, Q],
   [64, W],
 ]);
-const butterflyLeftPlan = [C3, G2, C3, G2, C3, G2, C3, C3];
+const butterflyLeftPlan = [C3, G3, C3, G3, C3, G3, C3, C3];
 const butterflyLeft = butterflyLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
 // ── 런던 다리 (London Bridge · 영국 전래) ──────────────────────────────────
@@ -124,7 +126,7 @@ const bridgeRight = line(0, [
   [62, H], [67, H],
   [64, H], [60, H],
 ]);
-const bridgeLeftPlan = [C3, C3, G2, C3, C3, C3, G2, C3];
+const bridgeLeftPlan = [C3, C3, G3, C3, C3, C3, G3, C3];
 const bridgeLeft = bridgeLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
 // ── 징글벨 (Jingle Bells · J. Pierpont, 1857) ──────────────────────────────
@@ -138,26 +140,28 @@ const jingleRight = line(0, [
   [64, Q], [62, Q], [62, Q], [64, Q],
   [62, H], [67, H],
 ]);
-const jingleLeftPlan = [C3, C3, C3, C3, F2, F2, C3, G2];
+const jingleLeftPlan = [C3, C3, C3, C3, F3, F3, C3, G3];
 const jingleLeft = jingleLeftPlan.flatMap((notes, i) => chord(i * 4, W, notes));
 
 // ── 엘리제를 위하여 (베토벤) ───────────────────────────────────────────────
-// 첫 여덟 마디를 3/4로 간단히 줄였다. 검은건반(레♯·솔♯)이 처음 나오는 곡.
-const Am = [45, 52, 57];  // 라 미 라
-const Em = [40, 52, 56];  // 미 미 솔♯
+// 첫 여덟 마디. 원곡은 3/8박자 16분음표인데, 읽기 쉽게 길이를 두 배로 늘려 3/4로 적었다.
+// 첫 마디는 두 박을 쉬고 "미 레♯" 만 나오는 여린내기다.
 const eliseRight = line(0, [
-  [76, E], [75, E], [76, E], [75, E], [76, E], [71, E],
-  [74, E], [72, E], [69, Q], [null, E], [60, E],
-  [64, E], [69, E], [71, Q], [null, E], [64, E],
-  [68, E], [71, E], [72, Q], [null, E], [76, E],
-  [75, E], [76, E], [75, E], [76, E], [71, E], [74, E],
-  [72, E], [69, Q], [null, E], [60, E], [64, E],
-  [69, E], [71, Q], [null, E], [64, E], [72, E],
-  [71, E], [69, 2.5],
+  [null, 2], [76, E], [75, E],
+  [76, E], [75, E], [76, E], [71, E], [74, E], [72, E],
+  [69, Q], [null, E], [60, E], [64, E], [69, E],
+  [71, Q], [null, E], [64, E], [68, E], [71, E],
+  [72, Q], [null, E], [64, E], [76, E], [75, E],
+  [76, E], [75, E], [76, E], [71, E], [74, E], [72, E],
+  [69, Q], [null, E], [60, E], [64, E], [69, E],
+  [71, Q], [null, E], [64, E], [72, E], [71, E],
+  [69, 3],
 ]);
-const eliseLeftPlan = [null, Am, Em, Am, null, Am, Em, Am];
-const eliseLeft = eliseLeftPlan.flatMap((notes, i) =>
-  (notes ? chord(i * 3, 3, notes) : []));
+const Am = [45, 52, 57];   // 라 미 라
+const E7 = [40, 52, 56];   // 미 미 솔♯
+// 왼손은 오른손이 쉬는 자리를 펼친화음으로 메운다.
+const eliseLeft = [[2, Am], [3, E7], [4, Am], [6, Am], [7, E7], [8, Am]].flatMap(([bar, notes]) =>
+  line(bar * 3, notes.map((midi, i) => [midi, i === 2 && bar === 8 ? 2 : E])));
 
 export const BUILT_IN_SONGS = [
   {
@@ -246,7 +250,7 @@ export const BUILT_IN_SONGS = [
     timeSignature: { numerator: 3, denominator: 4 },
     right: eliseRight,
     left: eliseLeft,
-    note: '첫 여덟 마디를 줄인 편곡입니다. 검은건반(레♯·솔♯)이 처음 나오고, 왼손이 화음으로 받칩니다.',
+    note: '첫 여덟 마디입니다. 검은건반(레♯·솔♯)이 처음 나오고, 두 손이 번갈아 이어 칩니다.',
   },
 ];
 

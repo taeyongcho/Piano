@@ -151,7 +151,7 @@ export class FallingNotes {
       const isOtherHand = practiceHand !== 'both' && note.hand !== practiceHand;
       const black = key.black;
       let palette;
-      if (dimOtherHand && isOtherHand) palette = COLORS.muted;
+      if (note.auto || (dimOtherHand && isOtherHand)) palette = COLORS.muted;
       else if (note.hand === 'left') palette = black ? COLORS.leftBlack : COLORS.left;
       else palette = black ? COLORS.rightBlack : COLORS.right;
 

@@ -3,6 +3,10 @@
 
 import { KEY_MAP } from './keymap.js';
 
+/** 글자를 입력하는 칸인지. 슬라이더·체크박스는 글자를 받지 않으므로 해당하지 않는다. */
+const isTextField = (el) => el?.tagName === 'TEXTAREA'
+  || (el?.tagName === 'INPUT' && !['range', 'checkbox', 'file', 'button'].includes(el.type));
+
 export class Emitter {
   constructor() { this.handlers = new Map(); }
   on(type, fn) {
@@ -91,13 +95,14 @@ export class MidiInput extends Emitter {
   attachComputerKeyboard(target = window) {
     const down = (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-      const tag = e.target?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (isTextField(e.target)) return;
       if (e.code === 'Minus' || e.code === 'BracketLeft') { this.shiftOctave(-1); e.preventDefault(); return; }
       if (e.code === 'Equal' || e.code === 'BracketRight') { this.shiftOctave(1); e.preventDefault(); return; }
       const offset = KEY_MAP[e.code];
       if (offset === undefined) return;
       e.preventDefault();
+      // 목록을 고른 뒤에는 초점이 거기 남는다. 그대로 두면 글자가 목록 검색에 쓰이므로 건반으로 돌려준다.
+      if (e.target?.tagName === 'SELECT') e.target.blur();
       const midi = (this.keyboardOctave + 1) * 12 + offset;
       if (this.pressedKeys.has(e.code)) return;
       this.pressedKeys.add(e.code);

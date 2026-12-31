@@ -85,3 +85,30 @@ test('오른손 멜로디는 자판 한 벌 안에 들어온다 — 전자피아
     }
   }
 });
+
+test('쉬움·보통 곡은 두 손 모두 자판으로 끝까지 칠 수 있다', () => {
+  // 왼손 화음이 자판보다 낮으면 기다림 모드가 칠 수 없는 음을 기다리며 멈춘다.
+  for (const song of BUILT_IN_SONGS.filter((s) => s.level !== '조금 어려움')) {
+    const pitches = (entries) => entries.map(([, , midi]) => midi);
+    const hints = typingKeyHints(bestTypingOctave(pitches(song.right), pitches(song.left)));
+    for (const midi of new Set([...pitches(song.right), ...pitches(song.left)])) {
+      assert.ok(hints.has(midi), `${song.id}: ${midi} 를 누를 자판이 없음`);
+    }
+  }
+});
+
+test('두 손이 같은 순간에 같은 건반을 누르지 않는다', () => {
+  for (const song of BUILT_IN_SONGS) {
+    for (const [rb, rl, rm] of song.right) {
+      const clash = song.left.find(([lb, ll, lm]) => lm === rm && lb < rb + rl && rb < lb + ll);
+      assert.ok(!clash, `${song.id}: ${rb}박에서 ${rm} 이 겹침`);
+    }
+  }
+});
+
+test('엘리제를 위하여 — 첫 마디는 여린내기이고 왼손은 라(A)에 맞춰 들어온다', () => {
+  const elise = BUILT_IN_SONGS.find((s) => s.id === 'elise');
+  assert.deepEqual(elise.right.slice(0, 9).map(([, , m]) => m), [76, 75, 76, 75, 76, 71, 74, 72, 69]);
+  const firstA = elise.right.find(([, , m]) => m === 69);
+  assert.equal(firstA[0], elise.left[0][0], '오른손 라와 왼손 화음이 어긋남');
+});

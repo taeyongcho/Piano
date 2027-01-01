@@ -3953,6 +3953,136 @@ const minuetLeft = line(0, [
   [60, Q], [62, Q], [50, Q], [55, 3],
 ]);
 
+// ── 노를 저어라 (Row, Row, Row Your Boat · 미국 전래) ─────────────────────
+// 6/8박자를 읽기 쉽게 3/4로 나눠 적었다.
+const boatRight = line(0, [
+  [60, 3], [60, 3], [60, H], [62, Q], [64, 3],
+  [64, H], [62, Q], [64, H], [65, Q], [67, 6],
+  [72, Q], [72, Q], [72, Q], [67, Q], [67, Q], [67, Q],
+  [64, Q], [64, Q], [64, Q], [60, Q], [60, Q], [60, Q],
+  [67, H], [65, Q], [64, H], [62, Q], [60, 6],
+]);
+const boatLeft = bars(3, [C3, C3, C3, C3, C3, C3, C3, C3, C3, C3, C3, C3, G3, G3, C3, C3]);
+
+// ── 클레멘타인 (미국 민요) ─────────────────────────────────────────────────
+const clemVerse = (ending) => [
+  [65, Q], [60, Q], [69, E], [69, E],
+  [69, Q], [65, Q], [65, E], [69, E],
+  [72, Q], [72, Q], [70, E], [69, E],
+  [67, H], [67, E], [69, E],
+  [70, Q], [70, Q], [69, E], [67, E],
+  [69, Q], [65, Q], [65, E], [69, E],
+  [67, Q], [60, Q], [64, E], [67, E],
+  ...ending,
+];
+const clemRight = line(0, [
+  [null, H], [65, E], [65, E],
+  ...clemVerse([[65, H], [65, E], [65, E]]),
+  ...clemVerse([[65, 3]]),
+]);
+const clemPart = [F3, F3, F3, C3, C3, F3, C3, F3];
+const clemLeft = bars(3, [null, ...clemPart, ...clemPart]);
+
+// ── 프레르 자크 (Frère Jacques · 프랑스 민요) ──────────────────────────────
+const twice = (phrase) => [...phrase, ...phrase];
+const jacquesRight = line(0, [
+  ...twice([[65, Q], [67, Q], [69, Q], [65, Q]]),
+  ...twice([[69, Q], [70, Q], [72, H]]),
+  ...twice([[72, E], [74, E], [72, E], [70, E], [69, Q], [65, Q]]),
+  ...twice([[65, Q], [60, Q], [65, H]]),
+]);
+const jacquesLeft = bars(4, [F3, F3, F3, F3, F3, F3, F3, F3]);
+
+// ── 오 수재너 (S. 포스터, 1848) ────────────────────────────────────────────
+const susannaStart = [
+  [64, Q], [67, Q], [67, DQ], [69, E],
+  [67, Q], [64, Q], [60, DQ], [62, E],
+];
+const susannaRight = line(0, [
+  [null, 3], [60, E], [62, E],
+  ...susannaStart, [64, Q], [64, Q], [62, Q], [60, Q], [62, 3], [60, E], [62, E],
+  ...susannaStart, [64, Q], [64, Q], [62, Q], [62, Q], [60, W],
+  [65, H], [65, H], [69, Q], [69, H], [69, Q],
+  [67, Q], [67, Q], [64, Q], [60, Q], [62, 3], [60, E], [62, E],
+  ...susannaStart, [64, Q], [64, Q], [62, Q], [62, Q], [60, W],
+]);
+const susannaLeft = bars(4, [
+  null, C3, C3, C3, G3, C3, C3, [C3, G3], C3,
+  F3, F3, C3, G3, C3, C3, [C3, G3], C3,
+]);
+
+// ── 꿈속의 고향 (드보르자크, 신세계 교향곡 2악장) ─────────────────────────
+const homeTheme = [
+  [64, DQ], [67, E], [67, H], [64, DQ], [62, E], [60, H],
+  [62, DQ], [64, E], [67, DQ], [64, E], [62, W],
+  [64, DQ], [67, E], [67, H], [64, DQ], [62, E], [60, H],
+  [62, DQ], [64, E], [62, DQ], [60, E], [60, W],
+];
+const homeMiddle = [
+  [69, DQ], [72, E], [72, H], [71, DQ], [67, E], [69, H],
+  [69, DQ], [72, E], [71, DQ], [67, E], [69, W],
+];
+const Am3 = [48, 52, 57];  // 도미라 (라도미의 자리바꿈)
+const homeRight = line(0, [...homeTheme, ...homeMiddle, ...homeTheme]);
+const homePart = [C3, C3, G3, G3, C3, C3, G3, C3];
+const homeLeft = bars(4, [...homePart, F3, [G3, Am3], [F3, G3], Am3, ...homePart]);
+
+// ── 소나무야 (O Tannenbaum · 독일 민요) ────────────────────────────────────
+const S = 0.25;   // 16분음표
+const DE = 0.75;  // 점8분음표
+const pineStart = [
+  [65, DE], [65, S], [65, DQ], [67, E],
+  [69, DE], [69, S], [69, DQ], [69, E],
+  [67, E], [69, E], [70, Q], [64, Q],
+];
+const pineRight = line(0, [
+  [null, 2.5], [60, E],
+  ...pineStart, [67, Q], [65, Q], [null, E], [72, E],
+  [72, E], [69, E], [74, DQ], [72, E],
+  [72, E], [70, E], [70, DQ], [70, E],
+  [70, E], [67, E], [72, DQ], [70, E],
+  [70, E], [69, E], [69, Q], [null, E], [60, E],
+  ...pineStart, [67, Q], [65, H],
+]);
+const pineLeft = bars(3, [null, F3, F3, C3, F3, F3, C3, C3, F3, F3, F3, C3, F3]);
+
+// ── 그린슬리브스 (잉글랜드 민요) ───────────────────────────────────────────
+const E3 = [52, 56, 59];   // 미솔♯시
+const greenMid = [
+  [74, H], [71, Q], [67, DQ], [69, E], [71, Q],
+];
+const greenHalf = [[72, H], [69, Q], [69, DQ], [68, E], [69, Q], [71, H], [68, Q]];
+const greenClose = [[72, DQ], [71, E], [69, Q], [68, DQ], [66, E], [68, Q]];
+const greenOpen = [[72, H], [74, Q], [76, DQ], [77, E], [76, Q]];
+const greenHigh = [[79, 3], [79, DQ], [78, E], [76, Q]];
+const greenRight = line(0, [
+  [null, H], [69, Q],
+  ...greenOpen, ...greenMid, ...greenHalf, [64, H], [69, Q],
+  ...greenOpen, ...greenMid, ...greenClose, [69, 3], [69, 3],
+  ...greenHigh, ...greenMid, ...greenHalf, [64, 3],
+  ...greenHigh, ...greenMid, ...greenClose, [69, 3], [69, 3],
+]);
+const greenLeft = bars(3, [
+  null,
+  Am3, Am3, G3, G3, Am3, F3, E3, E3,
+  Am3, Am3, G3, G3, Am3, E3, Am3, Am3,
+  C3, C3, G3, G3, Am3, F3, E3, E3,
+  C3, C3, G3, G3, Am3, E3, Am3, Am3,
+]);
+
+// ── 백조의 호수 (차이콥스키) ───────────────────────────────────────────────
+// 나단조 원곡을 검은건반이 없는 가단조로 옮긴 정경의 주제.
+const swanPhrase = [
+  [76, H], [69, E], [71, E], [72, E], [74, E],
+  [76, DQ], [72, E], [76, DQ], [72, E],
+  [76, DQ], [69, E], [72, E], [69, E], [65, E], [72, E],
+];
+const swanRight = line(0, [
+  ...swanPhrase, [69, 2.5], [74, E], [72, E], [71, E],
+  ...swanPhrase, [69, W],
+]);
+const swanLeft = bars(4, [Am3, Am3, [Am3, F3], Am3, Am3, Am3, [Am3, F3], Am3]);
+
 const BUILT_IN_SONGS = [
   {
     id: 'moonlight',
@@ -4032,6 +4162,17 @@ const BUILT_IN_SONGS = [
     note: '도~솔 다섯 음 자리 그대로입니다. 첫 박을 쉬고 둘째 박부터 들어갑니다.',
   },
   {
+    id: 'boat',
+    title: '노를 저어라',
+    composer: '미국 전래',
+    level: '쉬움',
+    bpm: 144,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: boatRight,
+    left: boatLeft,
+    note: '셋씩 세며 칩니다. 높은 도에서 낮은 도까지 세 번씩 내려오는 곳이 재미있습니다.',
+  },
+  {
     id: 'ode',
     title: '환희의 송가',
     composer: '베토벤',
@@ -4087,6 +4228,61 @@ const BUILT_IN_SONGS = [
     note: '3/4박자입니다. 낮은 도에서 높은 도로 한 옥타브를 뛰는 곳이 두 번 나옵니다.',
   },
   {
+    id: 'clementine',
+    title: '클레멘타인',
+    composer: '미국 민요',
+    level: '보통',
+    bpm: 100,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: clemRight,
+    left: clemLeft,
+    note: '셋째 박의 짧은 두 음으로 시작합니다. 오른손에 시♭이 나옵니다.',
+  },
+  {
+    id: 'jacques',
+    title: '프레르 자크',
+    composer: '프랑스 민요',
+    level: '보통',
+    bpm: 104,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: jacquesRight,
+    left: jacquesLeft,
+    note: '모든 마디를 두 번씩 칩니다. 왼손은 화음 하나만 반복합니다.',
+  },
+  {
+    id: 'susanna',
+    title: '오 수재너',
+    composer: 'S. 포스터 (1848)',
+    level: '보통',
+    bpm: 116,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: susannaRight,
+    left: susannaLeft,
+    note: '짧은 두 음 "도 레"로 시작하는 경쾌한 곡입니다. 점4분음표 리듬이 자주 나옵니다.',
+  },
+  {
+    id: 'home',
+    title: '꿈속의 고향',
+    composer: '드보르자크',
+    level: '보통',
+    bpm: 66,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: homeRight,
+    left: homeLeft,
+    note: '신세계 교향곡의 느린 가락입니다. 점4분음표와 8분음표를 부드럽게 이어 치세요.',
+  },
+  {
+    id: 'pine',
+    title: '소나무야',
+    composer: '독일 민요',
+    level: '보통',
+    bpm: 80,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: pineRight,
+    left: pineLeft,
+    note: '점8분음표와 16분음표가 짝을 이루는 리듬을 익히기 좋습니다.',
+  },
+  {
     id: 'canon',
     title: '캐논',
     composer: '파헬벨',
@@ -4118,6 +4314,28 @@ const BUILT_IN_SONGS = [
     right: minuetRight,
     left: minuetLeft,
     note: '앞의 열여섯 마디입니다. 두 손이 서로 다른 가락을 칩니다.',
+  },
+  {
+    id: 'swan',
+    title: '백조의 호수',
+    composer: '차이콥스키',
+    level: '조금 어려움',
+    bpm: 84,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: swanRight,
+    left: swanLeft,
+    note: '가장 유명한 주제를 가단조로 옮겼습니다. 흰건반만으로 칠 수 있습니다.',
+  },
+  {
+    id: 'green',
+    title: '그린슬리브스',
+    composer: '잉글랜드 민요',
+    level: '조금 어려움',
+    bpm: 100,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: greenRight,
+    left: greenLeft,
+    note: '음역이 넓고 검은건반(솔♯·파♯)이 섞여 나옵니다.',
   },
   {
     id: 'elise',

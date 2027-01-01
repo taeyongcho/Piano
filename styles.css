@@ -155,6 +155,7 @@ body {
 }
 input[type="number"].input { width: 76px; }
 
+.btn[hidden] { display: none; }
 .btn {
   background: var(--bg-input);
   color: var(--text);
@@ -417,5 +418,17 @@ body:not(.has-piano) .piano-only { display: none; }
 .lane-message.is-visible { opacity: 1; }
 .lane-message.is-err { background: rgba(70, 22, 28, .94); color: #ffc9cf; border: 1px solid var(--err); }
 .lane-message.is-count { inset: 50% auto auto 50%; transform: translate(-50%, -50%); font-size: 64px; line-height: 1; text-shadow: 0 2px 14px #000; }
+.lane-message.is-note { background: rgba(58, 46, 14, .94); color: #ffe2a0; border: 1px solid var(--warn); }
+.lane-message.is-good { background: rgba(16, 54, 40, .94); color: #b6f3d6; border: 1px solid var(--ok); }
+
+/* 곡이 끝난 뒤의 결과 */
+.song-result {
+  position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 10px; text-align: center; background: rgba(11, 15, 23, .82);
+}
+.song-result.is-visible { display: flex; }
+.song-result-title { font-size: 22px; font-weight: 700; }
+.song-result-detail { color: var(--text-dim); font-size: 14px; }
+.song-result .row { justify-content: center; margin-top: 4px; }
 .sub.is-error { color: #ff9aa5; font-weight: 600; }
 .readout .result .row { justify-content: center; margin-top: 10px; }

@@ -9,9 +9,12 @@ import { BUILT_IN_SONGS, buildSong } from '../songs.js';
 import { FallingNotes } from '../falling.js';
 import { computeKeyLayout } from '../keyboard.js';
 import { noteLabel, wrongNoteMessage } from '../theory.js';
+import { barAt, worstPassage } from '../trouble.js';
 import { bestTypingOctave, typingKeyHints } from '../keymap.js';
 
 const HIT_WINDOW = 0.4;   // 따라치기에서 정답으로 쳐주는 시간 폭(초)
+
+const EARLY_WINDOW = 0.3; // 기다림에서 박자보다 이만큼(초) 일찍 친 음까지 받아 준다
 
 const DONE_KEY = 'piano.songs.done.v1';
 const LAST_KEY = 'piano.songs.last.v1';
@@ -61,13 +64,15 @@ export default {
       satisfied: new Set(),
       sounding: new Map(),   // note → true (신시사이저가 내고 있는 음)
       score: { hits: 0, misses: 0, wrong: 0, timingSum: 0 },
+      trouble: new Map(),    // 마디 → 틀리거나 놓친 횟수
     };
 
     // ── 화면 ────────────────────────────────────────────────────────────────
     const canvas = h('canvas', { class: 'falling-canvas' });
     const dropHint = h('div', { class: 'falling-hint' }, 'MIDI 파일을 이곳에 끌어다 놓으세요');
     const laneMessage = h('div', { class: 'lane-message' });
-    const dropZone = h('div', { class: 'falling-wrap' }, canvas, dropHint, laneMessage);
+    const resultEl = h('div', { class: 'song-result' });
+    const dropZone = h('div', { class: 'falling-wrap' }, canvas, dropHint, laneMessage, resultEl);
     let laneTimer = 0;
     /** 노트 길 위에 띄우는 안내. 피아노를 치는 동안 눈이 가는 곳이 여기라서다. */
     function showInLane(text, kind, ms = 1400) {
@@ -83,6 +88,7 @@ export default {
     const loopBand = h('div', { class: 'loop-band' });
     const progress = h('div', { class: 'progress song-progress' }, loopBand, progressFill);
     const playBtn = button('▶ 재생', togglePlay, { variant: 'primary' });
+    const endLoopBtn = button('구간 반복 끝내기', () => setLoop(null, null), { hidden: true });
     const flash = flashArea();
     const scoreEl = h('div', { class: 'stats-row' });
     const handInfo = h('span', { class: 'hint-inline' }, '');
@@ -104,8 +110,7 @@ export default {
       state.handStrategy = 'auto';
       stop();
       state.time = 0;
-      state.loopA = null;
-      state.loopB = null;
+      setLoop(null, null);
       applyHands();
       titleEl.textContent = parsed.name || '이름 없는 곡';
       const parts = [];
@@ -200,6 +205,9 @@ export default {
     }
 
     function resetRuntime() {
+      hideResult();
+      ctx.keyboard.setTargets([]);
+      runtime.trouble.clear();
       runtime.playIndex = 0;
       runtime.waitIndex = 0;
       runtime.waiting = null;
@@ -236,6 +244,7 @@ export default {
       if (!state.raw) { flash.show('먼저 곡을 고르세요', 'warn'); return; }
       // 끝까지 간 뒤 다시 누르면 처음부터. 안 그러면 곧바로 또 끝나면서 기록만 한 번 더 쌓인다.
       if (!state.playing && state.time >= state.raw.duration) seek(state.loopA ?? 0);
+      hideResult();
       state.playing = !state.playing;
       if (state.playing) {
         ctx.synth.ensure();
@@ -310,11 +319,12 @@ export default {
       // 기다림 모드: 쳐야 할 차례에서 시간을 붙잡는다.
       if (state.practiceMode === 'wait') {
         const event = state.events[runtime.waitIndex];
-        if (event && next >= event.start) {
+        // 구간 반복 중이면 구간 밖의 음은 기다리지 않고 처음으로 돌아간다.
+        const beyondLoop = event && state.loopB !== null && event.start >= state.loopB - 0.001;
+        if (event && !beyondLoop && next >= event.start) {
           state.time = event.start;
           if (!runtime.waiting) {
-            runtime.waiting = event;
-            runtime.satisfied.clear();
+            runtime.waiting = event;   // 일찍 쳐 둔 음은 satisfied 에 남아 있다
             playHeadNotesUpTo(event.start);
           }
           return;
@@ -327,7 +337,7 @@ export default {
       if (state.practiceMode === 'play') judgeMissed();
 
       if (state.loopB !== null && state.time >= state.loopB) {
-        seek(state.loopA ?? 0);
+        repeatLoop();
         return;
       }
       if (state.time > (state.raw?.duration ?? 0) + 0.8) finish();
@@ -356,6 +366,7 @@ export default {
           if (note.judged) continue;
           note.judged = true;
           runtime.score.misses++;
+          markTrouble(note.start);
         }
       }
       updateScore();
@@ -363,13 +374,7 @@ export default {
 
     function finish() {
       stop();
-      if (state.practiceMode === 'play') {
-        const { hits, misses } = runtime.score;
-        flash.show(hits + misses ? `연주 끝! 정확도 ${Math.round((hits / (hits + misses)) * 100)}%` : '연주 끝!', 'ok', 3000);
-      } else {
-        flash.show('끝까지 쳤습니다!', 'ok', 3000);
-      }
-      ctx.stats.record({ correct: runtime.score.hits, attempts: runtime.score.hits + runtime.score.misses });
+      recordScore();
       state.time = state.raw?.duration ?? 0;
       const played = runtime.score.hits > runtime.score.misses;   // 켜 놓기만 한 것은 치지 않은 것으로 본다
       if (runtime.fromStart && played && state.practiceMode !== 'listen' && state.raw?.id) {
@@ -378,27 +383,125 @@ export default {
         remember(DONE_KEY, [...done]);
         labelSongs();
       }
+      showResult();
+    }
+
+    /** 맞게 친 비율의 분모. 기다림에서는 놓치는 음이 없으므로 틀린 음으로 따진다. */
+    const attempts = () => runtime.score.hits + (state.practiceMode === 'wait' ? runtime.score.wrong : runtime.score.misses);
+    const accuracy = () => (attempts() ? Math.round((runtime.score.hits / attempts()) * 100) : null);
+    const recordScore = () => ctx.stats.record({ correct: runtime.score.hits, attempts: attempts() });
+
+    // ── 막힌 곳과 구간 반복 ─────────────────────────────────────────────────
+    const barSeconds = () => beatSeconds() * beatsPerBar() * (4 / (state.raw?.timeSignature?.denominator || 4));
+
+    function markTrouble(time) {
+      const bar = barAt(time, barSeconds());
+      runtime.trouble.set(bar, (runtime.trouble.get(bar) ?? 0) + 1);
+    }
+
+    function setLoop(a, b) {
+      state.loopA = a;
+      state.loopB = b;
+      endLoopBtn.hidden = b === null;
+      updateLoopBand();
+    }
+
+    /** 구간 끝에 닿았다. 이번에 어땠는지 알려 주고 처음으로 돌아간다. */
+    function repeatLoop() {
+      const { hits, misses, wrong } = runtime.score;
+      const slips = state.practiceMode === 'wait' ? wrong : misses;
+      if (state.practiceMode !== 'listen') recordScore();
+      seek(state.loopA ?? 0);
+      if (state.practiceMode === 'play') runtime.countIn = barSeconds();
+      if (state.practiceMode === 'listen' || !hits) return;
+      if (slips) showInLane(`${state.practiceMode === 'wait' ? '틀린' : '놓친'} 음 ${slips}개 — 한 번 더`, 'is-note');
+      else showInLane('틀리지 않았어요! 한 번 더 치거나 구간 반복을 끝내세요', 'is-good', 2600);
+    }
+
+    const hideResult = () => resultEl.classList.remove('is-visible');
+
+    /** 곡이 끝나면 결과와 다음에 할 일을 노트 길 위에 띄운다. */
+    function showResult() {
+      const { hits, misses, wrong } = runtime.score;
+      const actions = [button('↺ 다시', togglePlay)];
+      let title = '다 들었어요';
+      let detail = '이제 직접 쳐 볼까요?';
+
+      if (state.practiceMode === 'listen') {
+        actions.push(button('직접 쳐 보기 →', () => { setMode('wait'); seek(0); togglePlay(); }, { variant: 'primary' }));
+      } else {
+        const slips = state.practiceMode === 'wait' ? wrong : misses;
+        title = !hits ? '곡이 끝났어요' : slips ? '끝까지 쳤어요!' : '하나도 안 틀렸어요!';
+        detail = `맞게 친 음 ${hits} · ${state.practiceMode === 'wait' ? `틀린 음 ${wrong}` : `놓친 음 ${misses} · 틀린 음 ${wrong}`}`;
+        if (accuracy() !== null) detail += ` · 정확도 ${accuracy()}%`;
+        // 거의 다 놓쳤으면 한 구간만 고를 까닭이 없다. 빠르기가 바뀌는 MIDI 파일은 마디 위치가 안 맞는다.
+        const passage = hits > misses && (state.raw.tempos?.length ?? 1) <= 1 ? worstPassage(runtime.trouble) : null;
+        if (passage) {
+          const label = passage.first === passage.last ? `${passage.first + 1}` : `${passage.first + 1}~${passage.last + 1}`;
+          actions.push(button(`막힌 곳만 반복 (${label}번째 마디)`, () => {
+            setLoop(passage.first * barSeconds(), Math.min(state.raw.duration, (passage.last + 1) * barSeconds()));
+            seek(state.loopA);
+            togglePlay();
+          }, { variant: slips > hits * 0.1 ? 'primary' : '' }));
+        }
+        const primary = slips > hits * 0.1 ? '' : 'primary';
+        const nextSong = BUILT_IN_SONGS[BUILT_IN_SONGS.findIndex((s) => s.id === state.raw.id) + 1];
+        if (state.hand === 'right') actions.push(button('왼손도 쳐 보기 →', () => setHand('left'), { variant: primary }));
+        else if (state.hand === 'left') actions.push(button('양손으로 쳐 보기 →', () => setHand('both'), { variant: primary }));
+        else if (state.raw.id && nextSong) actions.push(button(`다음 곡: ${nextSong.title} →`, () => pickSong(nextSong.id), { variant: primary }));
+      }
+      resultEl.replaceChildren(
+        h('div', { class: 'song-result-title' }, title),
+        h('div', { class: 'song-result-detail' }, detail),
+        h('div', { class: 'row gap wrap' }, ...actions),
+      );
+      resultEl.classList.add('is-visible');
+    }
+
+    /** 연습할 손을 바꾸고 처음부터 시작할 채비를 한다. */
+    function setHand(hand) {
+      state.hand = hand;
+      handPicker.value = hand;
+      stop();
+      if (state.time >= (state.raw?.duration ?? 0)) state.time = 0;
+      rebuildPractice();
+    }
+
+    function setMode(mode) {
+      state.practiceMode = mode;
+      modePicker.value = mode;
+      stop();
+      if (state.time >= (state.raw?.duration ?? 0)) state.time = 0;
+      resetRuntime();
     }
 
     // ── 입력 판정 ───────────────────────────────────────────────────────────
     ctx.on('noteon', ({ midi }) => {
       if (!state.raw) return;
 
-      if (state.practiceMode === 'wait' && runtime.waiting) {
-        const required = new Set(runtime.waiting.notes.map((n) => n.midi));
+      if (state.practiceMode === 'wait') {
+        if (!state.playing) return;
+        // 박자에 맞춰 치면 절반은 조금 이르다. 그걸 못 들은 척하면 제대로 친 사람이 멈춰 서게 된다.
+        const event = runtime.waiting ?? state.events[runtime.waitIndex];
+        if (!event) return;
+        const inLoop = state.loopB === null || event.start < state.loopB - 0.001;
+        const early = !runtime.waiting;
+        if (early && !(inLoop && event.start - state.time <= EARLY_WINDOW * state.speed)) return;
+        const required = new Set(event.notes.map((n) => n.midi));
         if (required.has(midi)) {
           runtime.satisfied.add(midi);
           if ([...required].every((m) => runtime.satisfied.has(m))) {
-            for (const note of runtime.waiting.notes) { note.judged = true; note.hit = true; }
-            runtime.score.hits += runtime.waiting.notes.length;
+            for (const note of event.notes) { note.judged = true; note.hit = true; }
+            runtime.score.hits += event.notes.length;
             runtime.waiting = null;
             runtime.waitIndex++;
             runtime.satisfied.clear();
             ctx.keyboard.setTargets([]);
             updateScore();
           }
-        } else {
+        } else if (!early) {
           runtime.score.wrong++;
+          markTrouble(event.start);
           updateScore();
           const left = [...required].filter((m) => !runtime.satisfied.has(m)).sort((a, b) => a - b);
           ctx.keyboard.press(midi, 'wrong');
@@ -437,13 +540,13 @@ export default {
 
     function updateScore() {
       const { hits, misses, wrong, timingSum } = runtime.score;
-      const total = hits + misses;
+      const waits = state.practiceMode === 'wait';   // 기다려 주므로 놓친 음도 어긋남도 없다
       scoreEl.replaceChildren(
         h('div', { class: 'stat' }, h('div', { class: 'stat-value' }, String(hits)), h('div', { class: 'stat-label' }, '맞게 친 음')),
-        h('div', { class: 'stat' }, h('div', { class: 'stat-value' }, String(misses)), h('div', { class: 'stat-label' }, '놓친 음')),
+        waits ? '' : h('div', { class: 'stat' }, h('div', { class: 'stat-value' }, String(misses)), h('div', { class: 'stat-label' }, '놓친 음')),
         h('div', { class: 'stat' }, h('div', { class: 'stat-value' }, String(wrong)), h('div', { class: 'stat-label' }, '틀린 음')),
-        h('div', { class: 'stat' }, h('div', { class: 'stat-value' }, total ? `${Math.round((hits / total) * 100)}%` : '—'), h('div', { class: 'stat-label' }, '정확도')),
-        h('div', { class: 'stat' }, h('div', { class: 'stat-value' }, hits ? `${Math.round((timingSum / hits) * 1000)}ms` : '—'), h('div', { class: 'stat-label' }, '평균 어긋남')),
+        h('div', { class: 'stat' }, h('div', { class: 'stat-value' }, accuracy() === null ? '—' : `${accuracy()}%`), h('div', { class: 'stat-label' }, '정확도')),
+        waits ? '' : h('div', { class: 'stat' }, h('div', { class: 'stat-value' }, hits ? `${Math.round((timingSum / hits) * 1000)}ms` : '—'), h('div', { class: 'stat-label' }, '평균 어긋남')),
       );
     }
 
@@ -555,25 +658,40 @@ export default {
 
     // 지난번에 치던 곡으로 시작한다. 처음이면 가장 쉬운 곡.
     const firstSong = BUILT_IN_SONGS.find((s) => s.id === recall(LAST_KEY, '')) ?? BUILT_IN_SONGS[0];
-    const songPicker = select(
-      // 쉬운 것부터 쌓여 있으므로 난이도를 같이 보여 준다.
-      [{ value: '', label: '기본 곡 고르기…' },
-        ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: `${s.title} — ${s.level}` }))],
-      firstSong.id,
-      (v) => {
-        const def = BUILT_IN_SONGS.find((s) => s.id === v);
-        if (!def) return;
-        remember(LAST_KEY, def.id);
-        loadParsed(buildSong(def));
-      },
-    );
+    const songPicker = select([{ value: '', label: '기본 곡 고르기…' }], '', pickSong);
+    // 곡이 많으므로 난이도별로 묶어 보여 준다.
+    for (const level of new Set(BUILT_IN_SONGS.map((s) => s.level))) {
+      songPicker.append(h('optgroup', { label: level },
+        BUILT_IN_SONGS.filter((s) => s.level === level).map((s) => h('option', { value: s.id }, s.title))));
+    }
+
+    function pickSong(id) {
+      const def = BUILT_IN_SONGS.find((s) => s.id === id);
+      if (!def) return;
+      songPicker.value = id;
+      remember(LAST_KEY, id);
+      loadParsed(buildSong(def));
+    }
+
+    const modePicker = select([
+      { value: 'wait', label: '기다림' },
+      { value: 'play', label: '따라치기' },
+      { value: 'listen', label: '듣기' },
+    ], state.practiceMode, setMode);
+    modePicker.setAttribute('aria-label', '연습 방식');
+    const handPicker = select([
+      { value: 'both', label: '양손' },
+      { value: 'right', label: '오른손만' },
+      { value: 'left', label: '왼손만' },
+    ], state.hand, setHand);
+    handPicker.setAttribute('aria-label', '연습할 손');
 
     /** 끝까지 쳐 본 곡에는 ✓ 를 붙인다. */
     function labelSongs() {
       const done = new Set(recall(DONE_KEY, []));
       for (const option of songPicker.options) {
         const song = BUILT_IN_SONGS.find((s) => s.id === option.value);
-        if (song) option.textContent = `${done.has(song.id) ? '✓ ' : ''}${song.title} — ${song.level}`;
+        if (song) option.textContent = `${done.has(song.id) ? '✓ ' : ''}${song.title}`;
       }
     }
     labelSongs();
@@ -592,7 +710,10 @@ export default {
         h('div', { class: 'row gap transport' },
           playBtn,
           button('⏮ 처음으로', () => seek(state.loopA ?? 0)),
+          endLoopBtn,
           timeEl,
+          modePicker,
+          handPicker,
           h('label', { class: 'field' },
             h('span', { class: 'field-label' }, '속도'),
             h('input', {
@@ -608,26 +729,16 @@ export default {
         fileInput,
       ),
       panel('연습 방법',
-        h('div', { class: 'controls' },
-          field('방식', select([
-            { value: 'wait', label: '기다림 — 칠 때까지 기다려 줍니다' },
-            { value: 'play', label: '따라치기 — 멈추지 않고 채점' },
-            { value: 'listen', label: '듣기 — 연주를 들려줍니다' },
-          ], state.practiceMode, (v) => { state.practiceMode = v; stop(); resetRuntime(); ctx.keyboard.setTargets([]); })),
-          field('연습할 손', select([
-            { value: 'both', label: '양손' },
-            { value: 'right', label: '오른손 (왼손은 들려줌)' },
-            { value: 'left', label: '왼손 (오른손은 들려줌)' },
-          ], state.hand, (v) => { state.hand = v; stop(); rebuildPractice(); })),
-        ),
+        h('p', { class: 'note' }, '기다림은 맞는 음을 칠 때까지 기다려 주고, 따라치기는 멈추지 않고 채점하고, 듣기는 연주를 들려줍니다. 한 손만 고르면 나머지 손은 앱이 쳐 줍니다.'),
+        h('p', { class: 'note' }, '처음 치는 곡은 듣기 → 오른손만 → 왼손만 → 양손 순서로 익히면 쉽습니다.'),
         h('div', { class: 'row gap wrap' },
           toggle('운지 번호 보기', state.showFingering, (v) => {
             state.showFingering = v;
             falling.setOptions({ showFingering: v });
           }),
-          button('구간 시작 A', () => { state.loopA = state.time; if (state.loopB !== null && state.loopB <= state.loopA) state.loopB = null; updateLoopBand(); flash.show(`A = ${formatTime(state.time)}`, 'ok', 900); }),
-          button('구간 끝 B', () => { state.loopB = state.time; if (state.loopA === null || state.loopA >= state.loopB) state.loopA = 0; updateLoopBand(); flash.show(`B = ${formatTime(state.time)}`, 'ok', 900); }),
-          button('구간 해제', () => { state.loopA = null; state.loopB = null; updateLoopBand(); }),
+          button('구간 시작 A', () => { setLoop(state.time, state.loopB !== null && state.loopB > state.time ? state.loopB : null); flash.show(`A = ${formatTime(state.time)}`, 'ok', 900); }),
+          button('구간 끝 B', () => { if (state.time <= 0) return; setLoop(state.loopA !== null && state.loopA < state.time ? state.loopA : 0, state.time); flash.show(`B = ${formatTime(state.time)}`, 'ok', 900); }),
+          button('구간 해제', () => setLoop(null, null)),
         ),
         splitRow,
         trackControls,
@@ -639,7 +750,7 @@ export default {
     renderSplitRow();
     updateScore();
     updateLoopBand();
-    loadParsed(buildSong(firstSong));   // 들어오자마자 재생만 누르면 되게
+    pickSong(firstSong.id);   // 들어오자마자 재생만 누르면 되게
     runtime.raf = requestAnimationFrame(frame);
 
     return () => {

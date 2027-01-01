@@ -72,6 +72,8 @@ export class Stats {
   streak() {
     let count = 0;
     const d = new Date();
+    // 오늘 아직 안 쳤다고 어제까지 이어 온 기록을 0으로 보여 주지 않는다.
+    if ((this.data.days[todayKey(d)]?.seconds ?? 0) < 60) d.setDate(d.getDate() - 1);
     for (;;) {
       const entry = this.data.days[todayKey(d)];
       if (!entry || entry.seconds < 60) break;

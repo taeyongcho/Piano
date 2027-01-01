@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   nameToMidi, noteLabel, spell, staffStep, keyAccidentals, keySignature,
   scaleNotes, detectChord, chordNotes, diatonicChords, intervalName, SCALES,
+  octaveMiss, wrongNoteMessage,
 } from '../src/theory.js';
 
 test('음이름 ↔ MIDI 변환', () => {
@@ -86,4 +87,15 @@ test('표시용 음이름', () => {
   assert.equal(noteLabel(62, { style: 'ko' }), '라');
   assert.equal(noteLabel(61, { style: 'en' }), 'C♯');
   assert.equal(noteLabel(61, { style: 'en', sig: -2 }), 'D♭');
+});
+
+test('옥타브만 틀린 음을 알아본다', () => {
+  assert.equal(octaveMiss(48, [60]), 1);
+  assert.equal(octaveMiss(72, [60]), -1);
+  assert.equal(octaveMiss(36, [60]), 2);
+  assert.equal(octaveMiss(62, [60]), 0);
+  assert.equal(octaveMiss(60, [48, 72, 84]), -1);
+  const name = () => '도';
+  assert.match(wrongNoteMessage(48, [60], name, '도'), /한 옥타브 더 높은/);
+  assert.equal(wrongNoteMessage(62, [60], name, '도'), '다음은 도');
 });

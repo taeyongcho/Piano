@@ -11,6 +11,23 @@ export const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A',
 export const SOLFEGE = ['도', '레', '미', '파', '솔', '라', '시'];
 export const KOREAN_LETTERS = ['다', '라', '마', '바', '사', '가', '나'];
 
+/**
+ * 음이름은 맞는데 옥타브만 틀렸으면 몇 옥타브 옮겨야 하는지. (+면 더 높게, 0이면 옥타브 문제가 아님)
+ * 진짜 피아노에는 도가 여럿이라, 초보자는 음보다 자리를 먼저 헷갈린다.
+ */
+export function octaveMiss(midi, expected) {
+  const gaps = expected.filter((e) => e !== midi && (e - midi) % 12 === 0).map((e) => (e - midi) / 12);
+  return gaps.sort((a, b) => Math.abs(a) - Math.abs(b))[0] ?? 0;
+}
+
+/** 틀린 음을 쳤을 때의 안내. nameOf 는 음을 부르는 방식, next 는 쳐야 할 음의 이름. */
+export function wrongNoteMessage(midi, expected, nameOf, next) {
+  const miss = octaveMiss(midi, expected);
+  if (!miss) return `다음은 ${next}`;
+  const count = ['', '한', '두', '세'][Math.abs(miss)] ?? Math.abs(miss);
+  return `음은 맞아요 — ${count} 옥타브 더 ${miss > 0 ? '높은(오른쪽)' : '낮은(왼쪽)'} ${nameOf(midi)}를 치세요`;
+}
+
 export const pretty = (sym) => String(sym).replace(/#/g, '♯').replace(/b/g, '♭');
 
 export const isBlackKey = (midi) => [1, 3, 6, 8, 10].includes(((midi % 12) + 12) % 12);

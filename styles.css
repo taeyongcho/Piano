@@ -405,5 +405,17 @@ input[type="number"].input { width: 76px; }
 .swatch-right { background: #4f7fe8; margin-left: 8px; }
 
 /* 진짜 피아노가 연결되면 컴퓨터 자판 이야기는 치운다. */
-.has-piano .keyboard-controls :is(.pill, .hint-inline, .toggle) { display: none; }
+.has-piano .keyboard-controls > :is(.pill, .hint-inline, .toggle) { display: none; }
+body:not(.has-piano) .piano-only { display: none; }
+
+/* 노트 길 위의 안내 — 틀린 음과 시작 전 박자 세기 */
+.lane-message {
+  position: absolute; inset: 12px auto auto 50%; transform: translateX(-50%);
+  padding: 7px 14px; border-radius: 999px; max-width: calc(100% - 24px); text-align: center;
+  font-weight: 700; pointer-events: none; opacity: 0; transition: opacity .12s;
+}
+.lane-message.is-visible { opacity: 1; }
+.lane-message.is-err { background: rgba(70, 22, 28, .94); color: #ffc9cf; border: 1px solid var(--err); }
+.lane-message.is-count { inset: 50% auto auto 50%; transform: translate(-50%, -50%); font-size: 64px; line-height: 1; text-shadow: 0 2px 14px #000; }
+.sub.is-error { color: #ff9aa5; font-weight: 600; }
 .readout .result .row { justify-content: center; margin-top: 10px; }

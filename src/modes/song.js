@@ -8,10 +8,15 @@ import { annotateFingering } from '../fingering.js';
 import { BUILT_IN_SONGS, buildSong } from '../songs.js';
 import { FallingNotes } from '../falling.js';
 import { computeKeyLayout } from '../keyboard.js';
-import { noteLabel } from '../theory.js';
+import { noteLabel, wrongNoteMessage } from '../theory.js';
 import { bestTypingOctave, typingKeyHints } from '../keymap.js';
 
 const HIT_WINDOW = 0.4;   // 따라치기에서 정답으로 쳐주는 시간 폭(초)
+
+const DONE_KEY = 'piano.songs.done.v1';
+const LAST_KEY = 'piano.songs.last.v1';
+const recall = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 무시 */ } };
 
 const formatTime = (seconds) => {
   const s = Math.max(0, Math.floor(seconds));
@@ -51,6 +56,8 @@ export default {
       playIndex: 0,
       waitIndex: 0,
       waiting: null,
+      countIn: 0,            // 따라치기를 시작하기 전에 세는 남은 시간(초)
+      fromStart: false,      // 처음부터 친 것인지 — 완주 표시는 그때만 한다
       satisfied: new Set(),
       sounding: new Map(),   // note → true (신시사이저가 내고 있는 음)
       score: { hits: 0, misses: 0, wrong: 0, timingSum: 0 },
@@ -59,7 +66,16 @@ export default {
     // ── 화면 ────────────────────────────────────────────────────────────────
     const canvas = h('canvas', { class: 'falling-canvas' });
     const dropHint = h('div', { class: 'falling-hint' }, 'MIDI 파일을 이곳에 끌어다 놓으세요');
-    const dropZone = h('div', { class: 'falling-wrap' }, canvas, dropHint);
+    const laneMessage = h('div', { class: 'lane-message' });
+    const dropZone = h('div', { class: 'falling-wrap' }, canvas, dropHint, laneMessage);
+    let laneTimer = 0;
+    /** 노트 길 위에 띄우는 안내. 피아노를 치는 동안 눈이 가는 곳이 여기라서다. */
+    function showInLane(text, kind, ms = 1400) {
+      clearTimeout(laneTimer);
+      laneMessage.textContent = text;
+      laneMessage.className = `lane-message is-visible ${kind}`;
+      if (ms) laneTimer = setTimeout(() => laneMessage.classList.remove('is-visible'), ms);
+    }
     const titleEl = h('div', { class: 'song-title' }, '곡을 고르세요');
     const metaEl = h('div', { class: 'sub' }, '');
     const timeEl = h('span', { class: 'song-time' }, '0:00 / 0:00');
@@ -221,8 +237,15 @@ export default {
       // 끝까지 간 뒤 다시 누르면 처음부터. 안 그러면 곧바로 또 끝나면서 기록만 한 번 더 쌓인다.
       if (!state.playing && state.time >= state.raw.duration) seek(state.loopA ?? 0);
       state.playing = !state.playing;
-      if (state.playing) { ctx.synth.ensure(); bringLaneIntoView(); }
-      else releaseAllSounding();
+      if (state.playing) {
+        ctx.synth.ensure();
+        bringLaneIntoView();
+        if (state.time < 0.01) runtime.fromStart = true;
+        if (state.practiceMode === 'play') runtime.countIn = beatSeconds() * beatsPerBar();
+      } else {
+        cancelCountIn();
+      }
+      if (!state.playing) releaseAllSounding();
       playBtn.textContent = state.playing ? '⏸ 멈춤' : '▶ 재생';
     }
 
@@ -233,13 +256,37 @@ export default {
       if (gap > 0 || lane.top < 0) window.scrollBy({ top: gap, behavior: 'smooth' });
     }
 
+    const beatSeconds = () => 60 / (state.raw?.bpm || 120);
+    const beatsPerBar = () => state.raw?.timeSignature?.numerator || 4;
+
+    function cancelCountIn() {
+      if (!runtime.countIn) return;
+      runtime.countIn = 0;
+      laneMessage.classList.remove('is-visible');
+    }
+
+    /** 한 마디를 세어 준다. 마우스에서 손을 떼고 건반에 올릴 시간이 없으면 첫 음을 늘 놓친다. */
+    function countDown(step) {
+      const beat = beatSeconds();
+      const shown = laneMessage.classList.contains('is-count') ? Number(laneMessage.textContent) : 0;
+      const left = Math.ceil(runtime.countIn / beat - 1e-6);
+      if (left !== shown) {
+        showInLane(String(left), 'is-count', 0);
+        ctx.synth.click(ctx.synth.ensure().currentTime, left === beatsPerBar());
+      }
+      runtime.countIn = Math.max(0, runtime.countIn - step);
+      if (!runtime.countIn) laneMessage.className = 'lane-message';
+    }
+
     function stop() {
+      cancelCountIn();
       state.playing = false;
       playBtn.textContent = '▶ 재생';
       releaseAllSounding();
     }
 
     function seek(time) {
+      runtime.fromStart = time <= 0;
       state.time = Math.max(0, Math.min(time, (state.raw?.duration ?? 0)));
       resetRuntime();
     }
@@ -257,6 +304,7 @@ export default {
 
     function advance(dt) {
       const step = dt * state.speed;
+      if (runtime.countIn > 0) { countDown(step); return; }
       const next = state.time + step;
 
       // 기다림 모드: 쳐야 할 차례에서 시간을 붙잡는다.
@@ -323,6 +371,13 @@ export default {
       }
       ctx.stats.record({ correct: runtime.score.hits, attempts: runtime.score.hits + runtime.score.misses });
       state.time = state.raw?.duration ?? 0;
+      const played = runtime.score.hits > runtime.score.misses;   // 켜 놓기만 한 것은 치지 않은 것으로 본다
+      if (runtime.fromStart && played && state.practiceMode !== 'listen' && state.raw?.id) {
+        const done = new Set(recall(DONE_KEY, []));
+        done.add(state.raw.id);
+        remember(DONE_KEY, [...done]);
+        labelSongs();
+      }
     }
 
     // ── 입력 판정 ───────────────────────────────────────────────────────────
@@ -345,19 +400,23 @@ export default {
         } else {
           runtime.score.wrong++;
           updateScore();
+          const left = [...required].filter((m) => !runtime.satisfied.has(m)).sort((a, b) => a - b);
+          ctx.keyboard.press(midi, 'wrong');
+          showInLane(wrongNoteMessage(midi, left, nameOf, left.map(nameOf).join(' ')), 'is-err');
         }
         return;
       }
 
       if (state.practiceMode === 'play') {
         // 지금 시각에서 가장 가까운, 아직 판정되지 않은 같은 음을 찾는다.
+        const now = state.time - runtime.countIn;
         let best = null;
         for (const event of state.events) {
-          if (event.start > state.time + HIT_WINDOW) break;
-          if (event.start < state.time - HIT_WINDOW) continue;
+          if (event.start > now + HIT_WINDOW) break;
+          if (event.start < now - HIT_WINDOW) continue;
           for (const note of event.notes) {
             if (note.midi !== midi || note.judged) continue;
-            const delta = Math.abs(note.start - state.time);
+            const delta = Math.abs(note.start - now);
             if (!best || delta < best.delta) best = { note, delta };
           }
         }
@@ -366,12 +425,15 @@ export default {
           best.note.hit = true;
           runtime.score.hits++;
           runtime.score.timingSum += best.delta;
-        } else {
+        } else if (!runtime.countIn) {
           runtime.score.wrong++;
         }
         updateScore();
       }
     });
+
+    // 음이름을 숨겨 뒀어도 틀렸을 때는 이름을 알려 줘야 찾을 수 있다.
+    const nameOf = (midi) => noteLabel(midi, { style: ctx.settings.labelStyle === 'off' ? 'solfege' : ctx.settings.labelStyle });
 
     function updateScore() {
       const { hits, misses, wrong, timingSum } = runtime.score;
@@ -397,7 +459,7 @@ export default {
         ctx.keyboard.setTargets(remaining);
       }
 
-      falling.draw(state.time, {
+      falling.draw(state.time - runtime.countIn, {
         sounding: new Set(runtime.sounding.keys()),
         waiting: waitingNotes,
         dimOtherHand: state.hand !== 'both',
@@ -491,13 +553,30 @@ export default {
       );
     }
 
+    // 지난번에 치던 곡으로 시작한다. 처음이면 가장 쉬운 곡.
+    const firstSong = BUILT_IN_SONGS.find((s) => s.id === recall(LAST_KEY, '')) ?? BUILT_IN_SONGS[0];
     const songPicker = select(
       // 쉬운 것부터 쌓여 있으므로 난이도를 같이 보여 준다.
       [{ value: '', label: '기본 곡 고르기…' },
         ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: `${s.title} — ${s.level}` }))],
-      BUILT_IN_SONGS[0].id,
-      (v) => { const def = BUILT_IN_SONGS.find((s) => s.id === v); if (def) loadParsed(buildSong(def)); },
+      firstSong.id,
+      (v) => {
+        const def = BUILT_IN_SONGS.find((s) => s.id === v);
+        if (!def) return;
+        remember(LAST_KEY, def.id);
+        loadParsed(buildSong(def));
+      },
     );
+
+    /** 끝까지 쳐 본 곡에는 ✓ 를 붙인다. */
+    function labelSongs() {
+      const done = new Set(recall(DONE_KEY, []));
+      for (const option of songPicker.options) {
+        const song = BUILT_IN_SONGS.find((s) => s.id === option.value);
+        if (song) option.textContent = `${done.has(song.id) ? '✓ ' : ''}${song.title} — ${song.level}`;
+      }
+    }
+    labelSongs();
 
     root.append(
       panel(null,
@@ -560,7 +639,7 @@ export default {
     renderSplitRow();
     updateScore();
     updateLoopBand();
-    loadParsed(buildSong(BUILT_IN_SONGS[0]));   // 들어오자마자 재생만 누르면 되게
+    loadParsed(buildSong(firstSong));   // 들어오자마자 재생만 누르면 되게
     runtime.raf = requestAnimationFrame(frame);
 
     return () => {

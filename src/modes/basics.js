@@ -10,7 +10,7 @@
 
 import { h, panel, button, flashArea } from '../ui.js';
 import { renderStaff } from '../staff.js';
-import { noteLabel } from '../theory.js';
+import { noteLabel, wrongNoteMessage } from '../theory.js';
 import { typingKeyHints } from '../keymap.js';
 import { SequenceRunner } from '../sequence.js';
 
@@ -61,6 +61,7 @@ export const LESSONS = [
     goal: '오른손 엄지로 가운데 도를 네 번',
     about: '검은건반이 두 개씩 붙은 묶음을 찾으세요. 그 왼쪽 흰건반이 "도" 입니다. 건반 한가운데 쪽 도가 가운데 도(C4) 입니다.',
     keyTip: '자판은 윗줄 Q.',
+    pianoTip: '도가 여럿이라면 왼쪽 끝부터 세어 보세요. 61건반은 세 번째, 88건반은 네 번째 도가 가운데 도입니다.',
     steps: line([[C4, 1], [C4, 1], [C4, 1], [C4, 1]]),
   },
   {
@@ -194,7 +195,9 @@ export default {
   icon: '🌱',
   hint: (ctx) => (ctx.typingOnly()
     ? '전자피아노가 없어도 됩니다. 아랫줄(Z X C V B)이 왼손, 윗줄(Q W E R T)이 오른손이고, 지금 눌러야 할 건반이 아래 건반에서 초록색으로 켜집니다.'
-    : '전자피아노가 없어도 됩니다. 아래 건반에서 초록색으로 켜진 자리를 손가락으로 누르면 다음으로 넘어갑니다.'),
+    : ctx.input.inputs.length
+      ? '아래 건반에서 초록색으로 켜진 자리를 피아노에서 치면 다음으로 넘어갑니다.'
+      : '전자피아노가 없어도 됩니다. 아래 건반에서 초록색으로 켜진 자리를 손가락으로 누르면 다음으로 넘어갑니다.'),
 
   mount(root, ctx) {
     const done = loadDone();
@@ -227,9 +230,11 @@ export default {
 
     const runner = new SequenceRunner({
       onStep: showStep,
-      onError: ({ expected }) => {
+      onError: ({ midi, expected }) => {
         ctx.keyboard.flash(expected, 500);
-        flash.show(`다음은 ${describe(expected)}`, 'err', 1200);
+        ctx.keyboard.press(midi, 'wrong');
+        subEl.textContent = wrongNoteMessage(midi, expected, nameOf, describe(expected));
+        subEl.classList.add('is-error');
       },
       onDone: finish,
     });
@@ -271,6 +276,7 @@ export default {
       if (!step) return;
       noteEl.textContent = describe(step.notes);
       subEl.textContent = instruction(step);
+      subEl.classList.remove('is-error');
       ctx.keyboard.setTargets(step.notes);
       drawStaff();
     }
@@ -294,6 +300,7 @@ export default {
       ctx.keyboard.setTargets([]);
       progressBar.style.width = '100%';
       noteEl.textContent = '잘했어요!';
+      subEl.classList.remove('is-error');
       const lesson = LESSONS[index];
       subEl.textContent = summary.errors === 0
         ? '한 번도 틀리지 않았습니다.'
@@ -313,8 +320,9 @@ export default {
     }
 
     function renderAbout() {
-      const { about, keyTip } = LESSONS[index];
-      aboutEl.textContent = ctx.typingOnly() && keyTip ? `${about} ${keyTip}` : about;
+      const { about, keyTip, pianoTip } = LESSONS[index];
+      const tip = ctx.typingOnly() ? keyTip : ctx.input.inputs.length ? pianoTip : '';
+      aboutEl.textContent = tip ? `${about} ${tip}` : about;
     }
 
     // 피아노를 꽂거나 자판 글자를 끄면 안내 문구도 바로 따라 바뀐다.

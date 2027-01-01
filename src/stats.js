@@ -24,9 +24,13 @@ export class Stats {
     this.data = load();
     this.sessionStart = Date.now();
     this.currentMode = null;
+    this.lastActivity = 0;
     this.flushTimer = setInterval(() => this.tick(), 15000);
     window.addEventListener('beforeunload', () => this.tick());
   }
+
+  /** 건반을 치거나 화면을 눌렀을 때 부른다. */
+  activity() { this.lastActivity = Date.now(); }
 
   entryFor(day = todayKey()) {
     if (!this.data.days[day]) this.data.days[day] = { seconds: 0, attempts: 0, correct: 0, modes: {} };
@@ -43,7 +47,9 @@ export class Stats {
     const now = Date.now();
     const seconds = Math.round((now - this.sessionStart) / 1000);
     this.sessionStart = now;
-    if (seconds <= 0 || seconds > 300) return; // 탭을 오래 방치한 경우는 제외
+    if (seconds <= 0 || seconds > 300) return;
+    // 켜 두기만 한 시간은 연습이 아니다. 악보를 읽느라 잠깐 멈춘 것은 봐준다.
+    if (now - this.lastActivity > 60000) return;
     const entry = this.entryFor();
     entry.seconds += seconds;
     if (this.currentMode) {

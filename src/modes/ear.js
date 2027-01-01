@@ -10,7 +10,7 @@ export default {
   id: 'ear',
   title: '청음',
   icon: '👂',
-  hint: '소리를 듣고 같은 음을 찾아 치거나, 화음 종류를 고르세요. 전자피아노 볼륨을 줄이고 앱 소리를 쓰면 편합니다.',
+  hint: '소리를 듣고 같은 음을 찾아 치거나, 화음 종류를 고르세요.',
 
   mount(root, ctx) {
     const opts = { task: 'interval', maxInterval: 12, melodyLength: 4 };

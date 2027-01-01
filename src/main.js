@@ -29,6 +29,7 @@ const SETTINGS_KEY = 'piano.settings.v1';
 const defaults = {
   labelStyle: 'off',
   keyHints: true,
+  echoPiano: false,
   keySig: 0,
   volume: 0.5,
   soundOn: true,
@@ -157,6 +158,8 @@ const keyboardBar = h('div', { class: 'keyboard-bar' },
       }),
     )),
     octaveLabel,
+    h('span', { class: 'piano-only', title: '피아노에서 이미 소리가 나므로 보통은 끄고 씁니다. 소리가 안 나는 MIDI 건반이면 켜세요.' },
+      toggle('친 음을 앱 소리로도 내기', settings.echoPiano, (on) => { settings.echoPiano = on; saveSettings(); })),
     toggle('자판 글자 표시', settings.keyHints, (on) => {
       settings.keyHints = on;
       saveSettings();
@@ -198,19 +201,36 @@ function renderOctave(octave = input.keyboardOctave) {
   applyKeyHints();
 }
 
-input.on('noteon', ({ midi, velocity }) => {
-  synth.noteOn(midi, velocity);
+// 진짜 피아노는 제 소리가 나므로 앱이 같은 음을 또 내면 겹쳐 들린다. 반주와 들려주기는 그대로 앱이 낸다.
+const silent = (source) => source === 'midi' && !settings.echoPiano;
+
+input.on('noteon', ({ midi, velocity, source }) => {
+  stats.activity();
+  keepAwake();
+  if (!silent(source)) synth.noteOn(midi, velocity);
   keyboard.press(midi);
 });
-input.on('noteoff', ({ midi }) => {
-  synth.noteOff(midi);
+input.on('noteoff', ({ midi, source }) => {
+  if (!silent(source)) synth.noteOff(midi);
   keyboard.release(midi);
 });
-input.on('pedal', (down) => synth.setPedal(down));
+input.on('pedal', (down) => synth.setPedal(down && settings.echoPiano));
+window.addEventListener('pointerdown', () => stats.activity());
 input.on('octave', renderOctave);
 input.on('status', renderStatus);
 input.on('devices', renderDevices);
 input.attachComputerKeyboard();
+
+// 피아노만 치면 마우스도 자판도 안 건드리므로, 그냥 두면 연습 중에 화면이 꺼진다.
+let wakeLock = null;
+let awakeTimer = 0;
+async function keepAwake() {
+  clearTimeout(awakeTimer);
+  awakeTimer = setTimeout(() => { wakeLock?.release?.(); wakeLock = null; }, 5 * 60 * 1000);
+  if (wakeLock && !wakeLock.released) return;
+  wakeLock = { released: false }; // 답을 기다리는 동안 겹쳐 부르지 않게
+  try { wakeLock = (await navigator.wakeLock?.request('screen')) ?? wakeLock; } catch { /* 지원하지 않으면 그냥 둔다 */ }
+}
 
 metronome.onBeat = ({ accent }) => {
   beatDot.classList.remove('is-beat', 'is-accent');

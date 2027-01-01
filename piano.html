@@ -419,7 +419,19 @@ input[type="number"].input { width: 76px; }
 .swatch-right { background: #4f7fe8; margin-left: 8px; }
 
 /* 진짜 피아노가 연결되면 컴퓨터 자판 이야기는 치운다. */
-.has-piano .keyboard-controls :is(.pill, .hint-inline, .toggle) { display: none; }
+.has-piano .keyboard-controls > :is(.pill, .hint-inline, .toggle) { display: none; }
+body:not(.has-piano) .piano-only { display: none; }
+
+/* 노트 길 위의 안내 — 틀린 음과 시작 전 박자 세기 */
+.lane-message {
+  position: absolute; inset: 12px auto auto 50%; transform: translateX(-50%);
+  padding: 7px 14px; border-radius: 999px; max-width: calc(100% - 24px); text-align: center;
+  font-weight: 700; pointer-events: none; opacity: 0; transition: opacity .12s;
+}
+.lane-message.is-visible { opacity: 1; }
+.lane-message.is-err { background: rgba(70, 22, 28, .94); color: #ffc9cf; border: 1px solid var(--err); }
+.lane-message.is-count { inset: 50% auto auto 50%; transform: translate(-50%, -50%); font-size: 64px; line-height: 1; text-shadow: 0 2px 14px #000; }
+.sub.is-error { color: #ff9aa5; font-weight: 600; }
 .readout .result .row { justify-content: center; margin-top: 10px; }
 
   </style>
@@ -468,6 +480,7 @@ const SETTINGS_KEY = 'piano.settings.v1';
 const defaults = {
   labelStyle: 'off',
   keyHints: true,
+  echoPiano: false,
   keySig: 0,
   volume: 0.5,
   soundOn: true,
@@ -596,6 +609,8 @@ const keyboardBar = h('div', { class: 'keyboard-bar' },
       }),
     )),
     octaveLabel,
+    h('span', { class: 'piano-only', title: '피아노에서 이미 소리가 나므로 보통은 끄고 씁니다. 소리가 안 나는 MIDI 건반이면 켜세요.' },
+      toggle('친 음을 앱 소리로도 내기', settings.echoPiano, (on) => { settings.echoPiano = on; saveSettings(); })),
     toggle('자판 글자 표시', settings.keyHints, (on) => {
       settings.keyHints = on;
       saveSettings();
@@ -637,19 +652,36 @@ function renderOctave(octave = input.keyboardOctave) {
   applyKeyHints();
 }
 
-input.on('noteon', ({ midi, velocity }) => {
-  synth.noteOn(midi, velocity);
+// 진짜 피아노는 제 소리가 나므로 앱이 같은 음을 또 내면 겹쳐 들린다. 반주와 들려주기는 그대로 앱이 낸다.
+const silent = (source) => source === 'midi' && !settings.echoPiano;
+
+input.on('noteon', ({ midi, velocity, source }) => {
+  stats.activity();
+  keepAwake();
+  if (!silent(source)) synth.noteOn(midi, velocity);
   keyboard.press(midi);
 });
-input.on('noteoff', ({ midi }) => {
-  synth.noteOff(midi);
+input.on('noteoff', ({ midi, source }) => {
+  if (!silent(source)) synth.noteOff(midi);
   keyboard.release(midi);
 });
-input.on('pedal', (down) => synth.setPedal(down));
+input.on('pedal', (down) => synth.setPedal(down && settings.echoPiano));
+window.addEventListener('pointerdown', () => stats.activity());
 input.on('octave', renderOctave);
 input.on('status', renderStatus);
 input.on('devices', renderDevices);
 input.attachComputerKeyboard();
+
+// 피아노만 치면 마우스도 자판도 안 건드리므로, 그냥 두면 연습 중에 화면이 꺼진다.
+let wakeLock = null;
+let awakeTimer = 0;
+async function keepAwake() {
+  clearTimeout(awakeTimer);
+  awakeTimer = setTimeout(() => { wakeLock?.release?.(); wakeLock = null; }, 5 * 60 * 1000);
+  if (wakeLock && !wakeLock.released) return;
+  wakeLock = { released: false }; // 답을 기다리는 동안 겹쳐 부르지 않게
+  try { wakeLock = (await navigator.wakeLock?.request('screen')) ?? wakeLock; } catch { /* 지원하지 않으면 그냥 둔다 */ }
+}
 
 metronome.onBeat = ({ accent }) => {
   beatDot.classList.remove('is-beat', 'is-accent');
@@ -911,9 +943,13 @@ class Stats {
     this.data = load();
     this.sessionStart = Date.now();
     this.currentMode = null;
+    this.lastActivity = 0;
     this.flushTimer = setInterval(() => this.tick(), 15000);
     window.addEventListener('beforeunload', () => this.tick());
   }
+
+  /** 건반을 치거나 화면을 눌렀을 때 부른다. */
+  activity() { this.lastActivity = Date.now(); }
 
   entryFor(day = todayKey()) {
     if (!this.data.days[day]) this.data.days[day] = { seconds: 0, attempts: 0, correct: 0, modes: {} };
@@ -930,7 +966,9 @@ class Stats {
     const now = Date.now();
     const seconds = Math.round((now - this.sessionStart) / 1000);
     this.sessionStart = now;
-    if (seconds <= 0 || seconds > 300) return; // 탭을 오래 방치한 경우는 제외
+    if (seconds <= 0 || seconds > 300) return;
+    // 켜 두기만 한 시간은 연습이 아니다. 악보를 읽느라 잠깐 멈춘 것은 봐준다.
+    if (now - this.lastActivity > 60000) return;
     const entry = this.entryFor();
     entry.seconds += seconds;
     if (this.currentMode) {
@@ -1091,7 +1129,7 @@ const __default = {
   id: 'ear',
   title: '청음',
   icon: '👂',
-  hint: '소리를 듣고 같은 음을 찾아 치거나, 화음 종류를 고르세요. 전자피아노 볼륨을 줄이고 앱 소리를 쓰면 편합니다.',
+  hint: '소리를 듣고 같은 음을 찾아 치거나, 화음 종류를 고르세요.',
 
   mount(root, ctx) {
     const opts = { task: 'interval', maxInterval: 12, melodyLength: 4 };
@@ -1380,6 +1418,23 @@ const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 
 const SOLFEGE = ['도', '레', '미', '파', '솔', '라', '시'];
 const KOREAN_LETTERS = ['다', '라', '마', '바', '사', '가', '나'];
 
+/**
+ * 음이름은 맞는데 옥타브만 틀렸으면 몇 옥타브 옮겨야 하는지. (+면 더 높게, 0이면 옥타브 문제가 아님)
+ * 진짜 피아노에는 도가 여럿이라, 초보자는 음보다 자리를 먼저 헷갈린다.
+ */
+function octaveMiss(midi, expected) {
+  const gaps = expected.filter((e) => e !== midi && (e - midi) % 12 === 0).map((e) => (e - midi) / 12);
+  return gaps.sort((a, b) => Math.abs(a) - Math.abs(b))[0] ?? 0;
+}
+
+/** 틀린 음을 쳤을 때의 안내. nameOf 는 음을 부르는 방식, next 는 쳐야 할 음의 이름. */
+function wrongNoteMessage(midi, expected, nameOf, next) {
+  const miss = octaveMiss(midi, expected);
+  if (!miss) return `다음은 ${next}`;
+  const count = ['', '한', '두', '세'][Math.abs(miss)] ?? Math.abs(miss);
+  return `음은 맞아요 — ${count} 옥타브 더 ${miss > 0 ? '높은(오른쪽)' : '낮은(왼쪽)'} ${nameOf(midi)}를 치세요`;
+}
+
 const pretty = (sym) => String(sym).replace(/#/g, '♯').replace(/b/g, '♭');
 
 const isBlackKey = (midi) => [1, 3, 6, 8, 10].includes(((midi % 12) + 12) % 12);
@@ -1578,7 +1633,7 @@ function diatonicChords(tonicPc, scaleKey = 'major', seventh = false) {
   });
 }
 
-__exports(__x, {LETTERS: LETTERS, LETTER_SEMITONE: LETTER_SEMITONE, SHARP_NAMES: SHARP_NAMES, FLAT_NAMES: FLAT_NAMES, SOLFEGE: SOLFEGE, KOREAN_LETTERS: KOREAN_LETTERS, pretty: pretty, isBlackKey: isBlackKey, octaveOf: octaveOf, spell: spell, staffStep: staffStep, noteLabel: noteLabel, nameToMidi: nameToMidi, SHARP_ORDER: SHARP_ORDER, FLAT_ORDER: FLAT_ORDER, keyAccidentals: keyAccidentals, MAJOR_KEYS: MAJOR_KEYS, MINOR_KEYS: MINOR_KEYS, keySignature: keySignature, SCALES: SCALES, scaleNotes: scaleNotes, CHORD_DEFS: CHORD_DEFS, INTERVAL_NAMES: INTERVAL_NAMES, intervalName: intervalName, detectChord: detectChord, chordNotes: chordNotes, diatonicChords: diatonicChords});
+__exports(__x, {LETTERS: LETTERS, LETTER_SEMITONE: LETTER_SEMITONE, SHARP_NAMES: SHARP_NAMES, FLAT_NAMES: FLAT_NAMES, SOLFEGE: SOLFEGE, KOREAN_LETTERS: KOREAN_LETTERS, octaveMiss: octaveMiss, wrongNoteMessage: wrongNoteMessage, pretty: pretty, isBlackKey: isBlackKey, octaveOf: octaveOf, spell: spell, staffStep: staffStep, noteLabel: noteLabel, nameToMidi: nameToMidi, SHARP_ORDER: SHARP_ORDER, FLAT_ORDER: FLAT_ORDER, keyAccidentals: keyAccidentals, MAJOR_KEYS: MAJOR_KEYS, MINOR_KEYS: MINOR_KEYS, keySignature: keySignature, SCALES: SCALES, scaleNotes: scaleNotes, CHORD_DEFS: CHORD_DEFS, INTERVAL_NAMES: INTERVAL_NAMES, intervalName: intervalName, detectChord: detectChord, chordNotes: chordNotes, diatonicChords: diatonicChords});
 },
 "src/modes/fingers.js": function (__x, __req) {
 // 핑거 연습 — 하농식 반복 패턴으로 손가락 독립과 고른 터치를 기른다.
@@ -2648,10 +2703,15 @@ const { annotateFingering } = __req("src/fingering.js");
 const { BUILT_IN_SONGS, buildSong } = __req("src/songs.js");
 const { FallingNotes } = __req("src/falling.js");
 const { computeKeyLayout } = __req("src/keyboard.js");
-const { noteLabel } = __req("src/theory.js");
+const { noteLabel, wrongNoteMessage } = __req("src/theory.js");
 const { bestTypingOctave, typingKeyHints } = __req("src/keymap.js");
 
 const HIT_WINDOW = 0.4;   // 따라치기에서 정답으로 쳐주는 시간 폭(초)
+
+const DONE_KEY = 'piano.songs.done.v1';
+const LAST_KEY = 'piano.songs.last.v1';
+const recall = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 무시 */ } };
 
 const formatTime = (seconds) => {
   const s = Math.max(0, Math.floor(seconds));
@@ -2691,6 +2751,8 @@ const __default = {
       playIndex: 0,
       waitIndex: 0,
       waiting: null,
+      countIn: 0,            // 따라치기를 시작하기 전에 세는 남은 시간(초)
+      fromStart: false,      // 처음부터 친 것인지 — 완주 표시는 그때만 한다
       satisfied: new Set(),
       sounding: new Map(),   // note → true (신시사이저가 내고 있는 음)
       score: { hits: 0, misses: 0, wrong: 0, timingSum: 0 },
@@ -2699,7 +2761,16 @@ const __default = {
     // ── 화면 ────────────────────────────────────────────────────────────────
     const canvas = h('canvas', { class: 'falling-canvas' });
     const dropHint = h('div', { class: 'falling-hint' }, 'MIDI 파일을 이곳에 끌어다 놓으세요');
-    const dropZone = h('div', { class: 'falling-wrap' }, canvas, dropHint);
+    const laneMessage = h('div', { class: 'lane-message' });
+    const dropZone = h('div', { class: 'falling-wrap' }, canvas, dropHint, laneMessage);
+    let laneTimer = 0;
+    /** 노트 길 위에 띄우는 안내. 피아노를 치는 동안 눈이 가는 곳이 여기라서다. */
+    function showInLane(text, kind, ms = 1400) {
+      clearTimeout(laneTimer);
+      laneMessage.textContent = text;
+      laneMessage.className = `lane-message is-visible ${kind}`;
+      if (ms) laneTimer = setTimeout(() => laneMessage.classList.remove('is-visible'), ms);
+    }
     const titleEl = h('div', { class: 'song-title' }, '곡을 고르세요');
     const metaEl = h('div', { class: 'sub' }, '');
     const timeEl = h('span', { class: 'song-time' }, '0:00 / 0:00');
@@ -2861,8 +2932,15 @@ const __default = {
       // 끝까지 간 뒤 다시 누르면 처음부터. 안 그러면 곧바로 또 끝나면서 기록만 한 번 더 쌓인다.
       if (!state.playing && state.time >= state.raw.duration) seek(state.loopA ?? 0);
       state.playing = !state.playing;
-      if (state.playing) { ctx.synth.ensure(); bringLaneIntoView(); }
-      else releaseAllSounding();
+      if (state.playing) {
+        ctx.synth.ensure();
+        bringLaneIntoView();
+        if (state.time < 0.01) runtime.fromStart = true;
+        if (state.practiceMode === 'play') runtime.countIn = beatSeconds() * beatsPerBar();
+      } else {
+        cancelCountIn();
+      }
+      if (!state.playing) releaseAllSounding();
       playBtn.textContent = state.playing ? '⏸ 멈춤' : '▶ 재생';
     }
 
@@ -2873,13 +2951,37 @@ const __default = {
       if (gap > 0 || lane.top < 0) window.scrollBy({ top: gap, behavior: 'smooth' });
     }
 
+    const beatSeconds = () => 60 / (state.raw?.bpm || 120);
+    const beatsPerBar = () => state.raw?.timeSignature?.numerator || 4;
+
+    function cancelCountIn() {
+      if (!runtime.countIn) return;
+      runtime.countIn = 0;
+      laneMessage.classList.remove('is-visible');
+    }
+
+    /** 한 마디를 세어 준다. 마우스에서 손을 떼고 건반에 올릴 시간이 없으면 첫 음을 늘 놓친다. */
+    function countDown(step) {
+      const beat = beatSeconds();
+      const shown = laneMessage.classList.contains('is-count') ? Number(laneMessage.textContent) : 0;
+      const left = Math.ceil(runtime.countIn / beat - 1e-6);
+      if (left !== shown) {
+        showInLane(String(left), 'is-count', 0);
+        ctx.synth.click(ctx.synth.ensure().currentTime, left === beatsPerBar());
+      }
+      runtime.countIn = Math.max(0, runtime.countIn - step);
+      if (!runtime.countIn) laneMessage.className = 'lane-message';
+    }
+
     function stop() {
+      cancelCountIn();
       state.playing = false;
       playBtn.textContent = '▶ 재생';
       releaseAllSounding();
     }
 
     function seek(time) {
+      runtime.fromStart = time <= 0;
       state.time = Math.max(0, Math.min(time, (state.raw?.duration ?? 0)));
       resetRuntime();
     }
@@ -2897,6 +2999,7 @@ const __default = {
 
     function advance(dt) {
       const step = dt * state.speed;
+      if (runtime.countIn > 0) { countDown(step); return; }
       const next = state.time + step;
 
       // 기다림 모드: 쳐야 할 차례에서 시간을 붙잡는다.
@@ -2963,6 +3066,13 @@ const __default = {
       }
       ctx.stats.record({ correct: runtime.score.hits, attempts: runtime.score.hits + runtime.score.misses });
       state.time = state.raw?.duration ?? 0;
+      const played = runtime.score.hits > runtime.score.misses;   // 켜 놓기만 한 것은 치지 않은 것으로 본다
+      if (runtime.fromStart && played && state.practiceMode !== 'listen' && state.raw?.id) {
+        const done = new Set(recall(DONE_KEY, []));
+        done.add(state.raw.id);
+        remember(DONE_KEY, [...done]);
+        labelSongs();
+      }
     }
 
     // ── 입력 판정 ───────────────────────────────────────────────────────────
@@ -2985,19 +3095,23 @@ const __default = {
         } else {
           runtime.score.wrong++;
           updateScore();
+          const left = [...required].filter((m) => !runtime.satisfied.has(m)).sort((a, b) => a - b);
+          ctx.keyboard.press(midi, 'wrong');
+          showInLane(wrongNoteMessage(midi, left, nameOf, left.map(nameOf).join(' ')), 'is-err');
         }
         return;
       }
 
       if (state.practiceMode === 'play') {
         // 지금 시각에서 가장 가까운, 아직 판정되지 않은 같은 음을 찾는다.
+        const now = state.time - runtime.countIn;
         let best = null;
         for (const event of state.events) {
-          if (event.start > state.time + HIT_WINDOW) break;
-          if (event.start < state.time - HIT_WINDOW) continue;
+          if (event.start > now + HIT_WINDOW) break;
+          if (event.start < now - HIT_WINDOW) continue;
           for (const note of event.notes) {
             if (note.midi !== midi || note.judged) continue;
-            const delta = Math.abs(note.start - state.time);
+            const delta = Math.abs(note.start - now);
             if (!best || delta < best.delta) best = { note, delta };
           }
         }
@@ -3006,12 +3120,15 @@ const __default = {
           best.note.hit = true;
           runtime.score.hits++;
           runtime.score.timingSum += best.delta;
-        } else {
+        } else if (!runtime.countIn) {
           runtime.score.wrong++;
         }
         updateScore();
       }
     });
+
+    // 음이름을 숨겨 뒀어도 틀렸을 때는 이름을 알려 줘야 찾을 수 있다.
+    const nameOf = (midi) => noteLabel(midi, { style: ctx.settings.labelStyle === 'off' ? 'solfege' : ctx.settings.labelStyle });
 
     function updateScore() {
       const { hits, misses, wrong, timingSum } = runtime.score;
@@ -3037,7 +3154,7 @@ const __default = {
         ctx.keyboard.setTargets(remaining);
       }
 
-      falling.draw(state.time, {
+      falling.draw(state.time - runtime.countIn, {
         sounding: new Set(runtime.sounding.keys()),
         waiting: waitingNotes,
         dimOtherHand: state.hand !== 'both',
@@ -3131,13 +3248,30 @@ const __default = {
       );
     }
 
+    // 지난번에 치던 곡으로 시작한다. 처음이면 가장 쉬운 곡.
+    const firstSong = BUILT_IN_SONGS.find((s) => s.id === recall(LAST_KEY, '')) ?? BUILT_IN_SONGS[0];
     const songPicker = select(
       // 쉬운 것부터 쌓여 있으므로 난이도를 같이 보여 준다.
       [{ value: '', label: '기본 곡 고르기…' },
         ...BUILT_IN_SONGS.map((s) => ({ value: s.id, label: `${s.title} — ${s.level}` }))],
-      BUILT_IN_SONGS[0].id,
-      (v) => { const def = BUILT_IN_SONGS.find((s) => s.id === v); if (def) loadParsed(buildSong(def)); },
+      firstSong.id,
+      (v) => {
+        const def = BUILT_IN_SONGS.find((s) => s.id === v);
+        if (!def) return;
+        remember(LAST_KEY, def.id);
+        loadParsed(buildSong(def));
+      },
     );
+
+    /** 끝까지 쳐 본 곡에는 ✓ 를 붙인다. */
+    function labelSongs() {
+      const done = new Set(recall(DONE_KEY, []));
+      for (const option of songPicker.options) {
+        const song = BUILT_IN_SONGS.find((s) => s.id === option.value);
+        if (song) option.textContent = `${done.has(song.id) ? '✓ ' : ''}${song.title} — ${song.level}`;
+      }
+    }
+    labelSongs();
 
     root.append(
       panel(null,
@@ -3200,7 +3334,7 @@ const __default = {
     renderSplitRow();
     updateScore();
     updateLoopBand();
-    loadParsed(buildSong(BUILT_IN_SONGS[0]));   // 들어오자마자 재생만 누르면 되게
+    loadParsed(buildSong(firstSong));   // 들어오자마자 재생만 누르면 되게
     runtime.raf = requestAnimationFrame(frame);
 
     return () => {
@@ -5118,7 +5252,7 @@ __exports(__x, {default: __default});
 
 const { h, panel, button, flashArea } = __req("src/ui.js");
 const { renderStaff } = __req("src/staff.js");
-const { noteLabel } = __req("src/theory.js");
+const { noteLabel, wrongNoteMessage } = __req("src/theory.js");
 const { typingKeyHints } = __req("src/keymap.js");
 const { SequenceRunner } = __req("src/sequence.js");
 
@@ -5169,6 +5303,7 @@ const LESSONS = [
     goal: '오른손 엄지로 가운데 도를 네 번',
     about: '검은건반이 두 개씩 붙은 묶음을 찾으세요. 그 왼쪽 흰건반이 "도" 입니다. 건반 한가운데 쪽 도가 가운데 도(C4) 입니다.',
     keyTip: '자판은 윗줄 Q.',
+    pianoTip: '도가 여럿이라면 왼쪽 끝부터 세어 보세요. 61건반은 세 번째, 88건반은 네 번째 도가 가운데 도입니다.',
     steps: line([[C4, 1], [C4, 1], [C4, 1], [C4, 1]]),
   },
   {
@@ -5302,7 +5437,9 @@ const __default = {
   icon: '🌱',
   hint: (ctx) => (ctx.typingOnly()
     ? '전자피아노가 없어도 됩니다. 아랫줄(Z X C V B)이 왼손, 윗줄(Q W E R T)이 오른손이고, 지금 눌러야 할 건반이 아래 건반에서 초록색으로 켜집니다.'
-    : '전자피아노가 없어도 됩니다. 아래 건반에서 초록색으로 켜진 자리를 손가락으로 누르면 다음으로 넘어갑니다.'),
+    : ctx.input.inputs.length
+      ? '아래 건반에서 초록색으로 켜진 자리를 피아노에서 치면 다음으로 넘어갑니다.'
+      : '전자피아노가 없어도 됩니다. 아래 건반에서 초록색으로 켜진 자리를 손가락으로 누르면 다음으로 넘어갑니다.'),
 
   mount(root, ctx) {
     const done = loadDone();
@@ -5335,9 +5472,11 @@ const __default = {
 
     const runner = new SequenceRunner({
       onStep: showStep,
-      onError: ({ expected }) => {
+      onError: ({ midi, expected }) => {
         ctx.keyboard.flash(expected, 500);
-        flash.show(`다음은 ${describe(expected)}`, 'err', 1200);
+        ctx.keyboard.press(midi, 'wrong');
+        subEl.textContent = wrongNoteMessage(midi, expected, nameOf, describe(expected));
+        subEl.classList.add('is-error');
       },
       onDone: finish,
     });
@@ -5379,6 +5518,7 @@ const __default = {
       if (!step) return;
       noteEl.textContent = describe(step.notes);
       subEl.textContent = instruction(step);
+      subEl.classList.remove('is-error');
       ctx.keyboard.setTargets(step.notes);
       drawStaff();
     }
@@ -5402,6 +5542,7 @@ const __default = {
       ctx.keyboard.setTargets([]);
       progressBar.style.width = '100%';
       noteEl.textContent = '잘했어요!';
+      subEl.classList.remove('is-error');
       const lesson = LESSONS[index];
       subEl.textContent = summary.errors === 0
         ? '한 번도 틀리지 않았습니다.'
@@ -5421,8 +5562,9 @@ const __default = {
     }
 
     function renderAbout() {
-      const { about, keyTip } = LESSONS[index];
-      aboutEl.textContent = ctx.typingOnly() && keyTip ? `${about} ${keyTip}` : about;
+      const { about, keyTip, pianoTip } = LESSONS[index];
+      const tip = ctx.typingOnly() ? keyTip : ctx.input.inputs.length ? pianoTip : '';
+      aboutEl.textContent = tip ? `${about} ${tip}` : about;
     }
 
     // 피아노를 꽂거나 자판 글자를 끄면 안내 문구도 바로 따라 바뀐다.

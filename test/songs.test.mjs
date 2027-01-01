@@ -7,7 +7,7 @@ import { bestTypingOctave, TYPING_SPAN, typingKeyHints } from '../src/keymap.js'
 const LEVELS = ['가장 쉬움', '쉬움', '보통', '조금 어려움'];
 
 test('기본 제공 곡의 뼈대', () => {
-  assert.ok(BUILT_IN_SONGS.length >= 24, `곡이 ${BUILT_IN_SONGS.length}개뿐`);
+  assert.ok(BUILT_IN_SONGS.length >= 32, `곡이 ${BUILT_IN_SONGS.length}개뿐`);
   assert.equal(new Set(BUILT_IN_SONGS.map((s) => s.id)).size, BUILT_IN_SONGS.length);
   for (const song of BUILT_IN_SONGS) {
     for (const key of ['title', 'composer', 'note', 'level']) {

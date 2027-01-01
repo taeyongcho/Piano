@@ -453,6 +453,132 @@ const swanRight = line(0, [
 ]);
 const swanLeft = bars(4, [Am3, Am3, [Am3, F3], Am3, Am3, Am3, [Am3, F3], Am3]);
 
+// ── 로디 아주머니 (Go Tell Aunt Rhody · 미국 민요) ─────────────────────────
+const rhodyVerse = [
+  [64, Q], [64, E], [62, E], [60, Q], [60, Q],
+  [62, Q], [62, Q], [65, E], [64, E], [62, E], [60, E],
+  [67, Q], [67, E], [65, E], [64, Q], [64, Q],
+  [62, E], [60, E], [62, E], [64, E], [60, H],
+];
+const rhodyRight = line(0, twice(rhodyVerse));
+const rhodyPart = [C3, G3, C3, [G3, C3]];
+const rhodyLeft = bars(4, twice(rhodyPart));
+
+// ── 젓가락 행진곡 (E. 앨런, 1877) ──────────────────────────────────────────
+// 원래 두 검지로 치는 곡이라 왼손도 화음이 아니라 한 음씩 친다.
+const times = (count, midi) => Array.from({ length: count }, () => [midi, Q]);
+const chopRight = line(0, [
+  ...times(6, 67), ...times(6, 67), ...times(6, 71), ...times(4, 72), [71, Q], [69, Q],
+  ...times(6, 67), ...times(6, 67), ...times(6, 71), ...times(3, 72), [72, 3],
+]);
+const chopLeft = line(0, [
+  ...times(6, 65), ...times(6, 64), ...times(6, 62), ...times(4, 60), [62, Q], [64, Q],
+  ...times(6, 65), ...times(6, 64), ...times(6, 62), ...times(3, 60), [60, 3],
+]);
+
+// ── 생일 축하합니다 (힐 자매) ──────────────────────────────────────────────
+const birthdayVerse = (ending) => [
+  [62, Q], [60, Q], [65, Q], [64, H], [60, DE], [60, S],
+  [62, Q], [60, Q], [67, Q], [65, H], [60, DE], [60, S],
+  [72, Q], [69, Q], [65, Q], [64, Q], [62, Q], [70, DE], [70, S],
+  [69, Q], [65, Q], [67, Q], ...ending,
+];
+const birthdayRight = line(0, [
+  [null, H], [60, DE], [60, S],
+  ...birthdayVerse([[65, H], [60, DE], [60, S]]),
+  ...birthdayVerse([[65, 3]]),
+]);
+const birthdayPart = [F3, C3, C3, F3, F3, Bb3, [F3, F3, C3], F3];
+const birthdayLeft = bars(3, [null, ...birthdayPart, ...birthdayPart]);
+
+// ── 어메이징 그레이스 (New Britain · 미국 찬송가) ──────────────────────────
+const graceRight = line(0, [
+  [null, H], [60, Q],
+  [65, H], [69, E], [65, E], [69, H], [67, Q],
+  [65, H], [62, Q], [60, H], [60, Q],
+  [65, H], [69, E], [65, E], [69, H], [67, Q],
+  [72, 5], [69, Q],
+  [72, H], [69, E], [65, E], [69, H], [67, Q],
+  [65, H], [62, Q], [60, H], [60, Q],
+  [65, H], [69, E], [65, E], [69, H], [67, Q],
+  [65, 6],
+]);
+const graceLeft = bars(3, [
+  null, F3, F3, Bb3, F3, F3, F3, C3, C3, F3, F3, Bb3, F3, F3, C3, F3, F3,
+]);
+
+// ── 스와니 강 (S. 포스터, 1851) ────────────────────────────────────────────
+const swaneeStart = [
+  [64, H], [62, E], [60, E], [64, E], [62, E],
+  [60, Q], [72, Q], [69, E], [72, DQ],
+];
+const swaneeEnd = [[67, Q], [64, E], [60, E], [62, Q], [62, Q], [60, W]];
+const swaneeRight = line(0, [
+  ...swaneeStart, [67, H], [64, Q], [60, Q], [62, W],
+  ...swaneeStart, ...swaneeEnd,
+  [71, DQ], [72, E], [74, Q], [67, Q],
+  [67, DQ], [69, E], [67, Q], [72, Q],
+  [72, Q], [69, Q], [65, Q], [69, Q], [67, W],
+  ...swaneeStart, ...swaneeEnd,
+]);
+const swaneeLeft = bars(4, [
+  C3, [C3, F3], C3, G3, C3, [C3, F3], [C3, G3], C3,
+  G3, C3, F3, C3, C3, [C3, F3], [C3, G3], C3,
+]);
+
+// ── 기쁘다 구주 오셨네 (메이슨 편곡) ───────────────────────────────────────
+const joyRight = line(0, [
+  [72, Q], [71, DE], [69, S], [67, DQ], [65, E], [64, Q], [62, Q], [60, DQ], [67, E],
+  [69, DQ], [69, E], [71, DQ], [71, E], [72, DQ], [72, E],
+  [72, E], [71, E], [69, E], [67, E], [67, DE], [65, S], [64, E], [72, E],
+  [72, E], [71, E], [69, E], [67, E], [67, DE], [65, S], [64, E], [64, E],
+  [64, E], [64, E], [64, E], [64, S], [65, S], [67, DQ], [65, S], [64, S],
+  [62, E], [62, E], [62, E], [62, S], [64, S], [65, DQ], [64, S], [62, S],
+  [60, E], [72, Q], [69, E], [67, DE], [65, S], [64, E], [65, E],
+  [64, Q], [62, Q], [60, H],
+]);
+const joyLeft = bars(2, [
+  C3, C3, [C3, G3], C3, F3, G3, C3, C3, C3, C3, C3, C3, C3, G3, G3, C3, C3, [C3, G3], C3,
+]);
+
+// ── 천국과 지옥 (캉캉 · 오펜바흐) ──────────────────────────────────────────
+const canRun = [[62, E], [65, E], [64, E], [62, E]];
+const canStart = [
+  [60, H], ...canRun, [67, Q], [67, Q],
+  [67, E], [69, E], [64, E], [65, E], [62, Q], [62, Q], ...canRun,
+];
+const canVerse = [
+  ...canStart, [60, E], [72, E], [71, E], [69, E], [67, E], [65, E], [64, E], [62, E],
+  ...canStart, [60, E], [67, E], [62, E], [64, E], [60, Q], [60, Q],
+];
+const canRight = line(0, twice(canVerse));
+const canLeft = bars(2, twice([
+  C3, G3, C3, C3, G3, G3, C3, G3, C3, G3, C3, C3, G3, G3, [C3, G3], C3,
+]));
+
+// ── 산왕의 궁전에서 (그리그) ───────────────────────────────────────────────
+// 나단조 원곡을 가단조로 옮긴 주제. 원곡은 길게 이어지므로 끝은 짧게 맺었다.
+const run = (...notes) => notes.map((midi) => [midi, E]);
+const hallTheme = [
+  ...run(69, 71, 72, 74, 76, 72), [76, Q],
+  ...run(75, 71), [75, Q], ...run(74, 70), [74, Q],
+  ...run(69, 71, 72, 74, 76, 72, 76, 81),
+  ...run(79, 76, 72, 76), [79, H],
+];
+const hallHigh = [...run(64, 66, 68, 69, 71, 68), [71, Q]];
+const hallAnswer = [
+  ...hallHigh, ...run(72, 68), [72, Q], ...run(71, 68), [71, Q],
+  ...hallHigh, ...run(72, 68), [72, Q], [71, H],
+];
+const hallRight = line(0, [
+  ...hallTheme, ...hallTheme, ...hallAnswer, ...hallTheme, [69, Q], [69, Q], [69, H],
+]);
+const A5 = [52, 57];       // 미라 — 원곡처럼 3음을 뺀 받침
+const hallPart = [[A5, A5], [A5, A5], [A5, A5], [C3, C3]];
+const hallLeft = bars(4, [
+  ...hallPart, ...hallPart, [E3, E3], [E3, E3], [E3, E3], [E3, E3], ...hallPart, [A5, A5],
+]);
+
 export const BUILT_IN_SONGS = [
   {
     id: 'moonlight',
@@ -486,6 +612,17 @@ export const BUILT_IN_SONGS = [
     right: butterflyRight,
     left: butterflyLeft,
     note: '도~솔 다섯 음 자리 그대로. 왼손은 한 마디에 한 번만 짚습니다.',
+  },
+  {
+    id: 'rhody',
+    title: '로디 아주머니',
+    composer: '미국 민요',
+    level: '쉬움',
+    bpm: 92,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: rhodyRight,
+    left: rhodyLeft,
+    note: '도~솔 다섯 음 자리 그대로입니다. 네 마디를 두 번 칩니다.',
   },
   {
     id: 'twinkle',
@@ -541,6 +678,17 @@ export const BUILT_IN_SONGS = [
     right: boatRight,
     left: boatLeft,
     note: '셋씩 세며 칩니다. 높은 도에서 낮은 도까지 세 번씩 내려오는 곳이 재미있습니다.',
+  },
+  {
+    id: 'chopsticks',
+    title: '젓가락 행진곡',
+    composer: 'E. 앨런 (1877)',
+    level: '쉬움',
+    bpm: 150,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: chopRight,
+    left: chopLeft,
+    note: '두 손 모두 한 음씩만 칩니다. 원래는 양손 검지로 치는 곡입니다.',
   },
   {
     id: 'ode',
@@ -653,6 +801,50 @@ export const BUILT_IN_SONGS = [
     note: '점8분음표와 16분음표가 짝을 이루는 리듬을 익히기 좋습니다.',
   },
   {
+    id: 'birthday',
+    title: '생일 축하합니다',
+    composer: '힐 자매',
+    level: '보통',
+    bpm: 100,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: birthdayRight,
+    left: birthdayLeft,
+    note: '셋째 박의 "생일" 두 음으로 시작합니다. 두 번 이어 칩니다.',
+  },
+  {
+    id: 'grace',
+    title: '어메이징 그레이스',
+    composer: '미국 찬송가',
+    level: '보통',
+    bpm: 80,
+    timeSignature: { numerator: 3, denominator: 4 },
+    right: graceRight,
+    left: graceLeft,
+    note: '느린 3박자입니다. 길게 누르는 음을 끝까지 눌러 주세요.',
+  },
+  {
+    id: 'swanee',
+    title: '스와니 강',
+    composer: 'S. 포스터 (1851)',
+    level: '보통',
+    bpm: 88,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: swaneeRight,
+    left: swaneeLeft,
+    note: '둘째 마디에서 도에서 높은 도로 한 옥타브를 뛰어오릅니다.',
+  },
+  {
+    id: 'joy',
+    title: '기쁘다 구주 오셨네',
+    composer: 'L. 메이슨 편곡',
+    level: '보통',
+    bpm: 76,
+    timeSignature: { numerator: 2, denominator: 4 },
+    right: joyRight,
+    left: joyLeft,
+    note: '높은 도에서 한 음씩 내려오는 음계로 시작합니다.',
+  },
+  {
     id: 'canon',
     title: '캐논',
     composer: '파헬벨',
@@ -686,6 +878,17 @@ export const BUILT_IN_SONGS = [
     note: '앞의 열여섯 마디입니다. 두 손이 서로 다른 가락을 칩니다.',
   },
   {
+    id: 'cancan',
+    title: '천국과 지옥 (캉캉)',
+    composer: '오펜바흐',
+    level: '조금 어려움',
+    bpm: 116,
+    timeSignature: { numerator: 2, denominator: 4 },
+    right: canRight,
+    left: canLeft,
+    note: '빠른 8분음표가 이어집니다. 속도를 50%로 낮춰 시작해 보세요.',
+  },
+  {
     id: 'swan',
     title: '백조의 호수',
     composer: '차이콥스키',
@@ -706,6 +909,17 @@ export const BUILT_IN_SONGS = [
     right: greenRight,
     left: greenLeft,
     note: '음역이 넓고 검은건반(솔♯·파♯)이 섞여 나옵니다.',
+  },
+  {
+    id: 'hall',
+    title: '산왕의 궁전에서',
+    composer: '그리그',
+    level: '조금 어려움',
+    bpm: 104,
+    timeSignature: { numerator: 4, denominator: 4 },
+    right: hallRight,
+    left: hallLeft,
+    note: '주제를 가단조로 옮기고 끝을 짧게 맺은 편곡입니다. 느리게 시작해 점점 빠르게 쳐 보세요.',
   },
   {
     id: 'elise',

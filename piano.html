@@ -79,7 +79,7 @@ body {
   text-align: center;
 }
 .status-ok { color: var(--ok); border-color: rgba(62, 207, 142, .4); background: rgba(62, 207, 142, .1); }
-.status-denied, .status-unsupported { color: var(--warn); border-color: rgba(240, 180, 41, .4); }
+.status-denied, .status-error, .status-unsupported { color: var(--warn); border-color: rgba(240, 180, 41, .4); }
 
 /* ── 메트로놈 바 ─────────────────────────────────────── */
 .metro-bar {
@@ -418,6 +418,10 @@ input[type="number"].input { width: 76px; }
 .swatch-left { background: #2e9e74; }
 .swatch-right { background: #4f7fe8; margin-left: 8px; }
 
+/* 진짜 피아노가 연결되면 컴퓨터 자판 이야기는 치운다. */
+.has-piano .keyboard-controls :is(.pill, .hint-inline, .toggle) { display: none; }
+.readout .result .row { justify-content: center; margin-top: 10px; }
+
   </style>
 </head>
 <!--
@@ -599,7 +603,7 @@ const keyboardBar = h('div', { class: 'keyboard-bar' },
       input.emit('keyhints', on);
     }),
     h('span', { class: 'hint-inline' }, '건반에 적힌 글자를 컴퓨터 자판으로 치세요. -/+ 로 옥타브 이동.'),
-    button('모든 소리 끄기', () => { input.panic(); synth.allOff(); keyboard.releaseAll(); }),
+    button('모든 소리 끄기', () => { input.panic(); synth.stopPlayback(); synth.allOff(); keyboard.releaseAll(); }),
   ),
   keyboardEl,
 );
@@ -622,8 +626,11 @@ keyboard.setLabelStyle(settings.labelStyle);
 
 /** 건반에 자판 글자를 찍거나 지운다. 기준 옥타브가 바뀌면 다시 계산해야 한다. */
 function applyKeyHints() {
-  keyboard.setKeyHints(settings.keyHints ? typingKeyHints(input.keyboardOctave) : null);
+  keyboard.setKeyHints(typingOnly() ? typingKeyHints(input.keyboardOctave) : null);
 }
+
+/** 컴퓨터 자판으로 치는 중인지. 진짜 피아노가 연결되면 자판 글자와 안내는 방해만 된다. */
+function typingOnly() { return settings.keyHints && !input.inputs.length; }
 
 function renderOctave(octave = input.keyboardOctave) {
   octaveLabel.textContent = `자판 아랫줄 C${octave} · 윗줄 C${octave + 1}`;
@@ -671,27 +678,38 @@ async function connect() {
 }
 
 function renderStatus(status) {
+  const connected = input.inputs.length > 0;
   const text = {
-    ok: 'MIDI 사용 가능',
+    ok: connected ? '피아노 연결됨' : '연결된 피아노 없음',
     denied: 'MIDI 권한이 거부됨',
+    error: 'MIDI를 열 수 없음',
     unsupported: '이 브라우저는 Web MIDI 미지원',
     idle: 'MIDI 연결 안 됨',
   }[status];
   statusEl.textContent = text;
-  statusEl.className = `status status-${status}`;
+  statusEl.className = `status status-${status === 'ok' && !connected ? 'idle' : status}`;
+  // 아이폰처럼 아예 지원하지 않는 곳에서는 눌러도 소용없는 단추를 치운다.
+  connectBtn.style.display = status === 'unsupported' ? 'none' : '';
   if (status === 'unsupported') {
     statusEl.title = 'Chrome, Edge, Opera 에서 열면 전자피아노를 인식합니다. 그 외 브라우저에서는 컴퓨터 자판으로 연습할 수 있어요.';
   }
 }
 
 function renderDevices(inputs) {
+  renderStatus(input.status);
+  document.body.classList.toggle('has-piano', inputs.length > 0);
+  applyKeyHints();
+  modeHint.textContent = hintOf(currentMode);
   if (!inputs.length) {
-    deviceSelectWrap.replaceChildren(h('span', { class: 'hint-inline' }, 'USB 케이블을 연결한 뒤 "장치 다시 찾기"를 눌러보세요.'));
+    deviceSelectWrap.replaceChildren(h('span', {
+      class: 'hint-inline',
+      title: '안 잡히면 충전 전용이 아닌 데이터용 케이블인지, 피아노 전원이 켜져 있는지 확인하세요.',
+    }, 'USB로 연결하면 자동으로 잡힙니다.'));
     return;
   }
   deviceSelectWrap.replaceChildren(select(
     [{ value: 'all', label: `모든 장치 (${inputs.length})` }, ...inputs.map((i) => ({ value: i.id, label: i.name }))],
-    input.selectedId,
+    input.activeId,
     (v) => input.select(v),
   ));
 }
@@ -699,6 +717,7 @@ function renderDevices(inputs) {
 // ── 모드 전환 ───────────────────────────────────────────────────────────────
 let currentMode = null;
 let cleanups = [];
+let typingOctaveBefore = null;
 
 const ctx = {
   input, synth, keyboard, metronome, stats, settings, saveSettings, touchPrimary,
@@ -706,11 +725,27 @@ const ctx = {
   on(type, fn) { cleanups.push(input.on(type, fn)); },
   setKeyboardRange(low, high) { keyboard.setRange(low, high); },
   resetKeyboardRange() { keyboard.setRange(settings.low, settings.high); },
+  typingOnly,
+  /** 이 모드에서만 자판 기준 옥타브를 바꾼다. 모드를 떠나면 되돌아간다. */
+  useTypingOctave(octave) {
+    typingOctaveBefore ??= input.keyboardOctave;
+    input.setKeyboardOctave(octave);
+  },
+  /** 모드 안에서 쓰는 setTimeout. 모드를 떠나면 취소되어 다음 화면을 건드리지 않는다. */
+  after(ms, fn) {
+    const id = setTimeout(fn, ms);
+    cleanups.push(() => clearTimeout(id));
+  },
 };
+
+const hintOf = (mode) => (typeof mode.hint === 'function' ? mode.hint(ctx) : mode.hint);
 
 function mountMode(id) {
   cleanups.forEach((fn) => fn());
   cleanups = [];
+  if (typingOctaveBefore !== null) input.setKeyboardOctave(typingOctaveBefore);
+  typingOctaveBefore = null;
+  synth.stopPlayback();
   keyboard.setTargets([]);
   keyboard.releaseAll();
   input.panic();
@@ -719,8 +754,11 @@ function mountMode(id) {
   currentMode = mode;
   stats.setMode(mode.id);
   modeRoot.replaceChildren();
-  modeHint.textContent = typeof mode.hint === 'function' ? mode.hint(ctx) : mode.hint;
+  modeHint.textContent = hintOf(mode);
   nav.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.mode === mode.id));
+  // 폰에서는 탭이 옆으로 넘쳐, 고른 탭이 화면 밖에 있을 수 있다.
+  const active = nav.querySelector('.is-active');
+  nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2 - nav.offsetLeft;
 
   const cleanup = mode.mount(modeRoot, ctx);
   if (typeof cleanup === 'function') cleanups.push(cleanup);
@@ -1068,6 +1106,7 @@ const __default = {
     let question = null;
     let answered = false;
     let wrong = 0;
+    const found = new Set(); // 음정 문제에서 지금까지 맞게 친 음
 
     const melodyRunner = new SequenceRunner({
       onStep: (step) => { if (step) ctx.keyboard.setTargets([]); },
@@ -1109,7 +1148,7 @@ const __default = {
       ctx.stats.record({ correct: ok && wrong === 0 ? 1 : 0, attempts: 1 });
       updateScore();
       subEl.textContent = question.answerText;
-      setTimeout(newQuestion, ok ? 800 : 2000);
+      ctx.after(ok ? 800 : 2000, newQuestion);
     }
 
     function play() {
@@ -1122,12 +1161,13 @@ const __default = {
     function newQuestion() {
       answered = false;
       wrong = 0;
+      found.clear();
       answerArea.replaceChildren();
       ctx.keyboard.setTargets([]);
       ctx.keyboard.releaseAll();
 
       if (opts.task === 'interval') {
-        const base = randInt(55, 67);
+        const base = randInt(55, ctx.typingOnly() ? 62 : 67);   // 자판은 74(D5)까지만 닿는다
         const semis = randInt(1, opts.maxInterval);
         question = {
           type: 'interval',
@@ -1177,7 +1217,7 @@ const __default = {
         melodyRunner.load(notes.map((n) => ({ notes: [n] })));
       }
 
-      setTimeout(play, 350);
+      ctx.after(350, play);
     }
 
     ctx.on('noteon', ({ midi, time }) => {
@@ -1191,7 +1231,9 @@ const __default = {
         flash.show('아니에요, 다시', 'err', 800);
         return;
       }
-      if (question.notes.every((n) => ctx.input.held.has(n))) resolve(true);
+      // 두 음을 차례로 들려주므로, 차례로 쳐도 함께 눌러도 맞은 것으로 본다.
+      found.add(midi);
+      if (question.notes.every((n) => found.has(n))) resolve(true);
     });
     ctx.on('noteoff', ({ midi }) => melodyRunner.noteOff(midi));
 
@@ -1220,6 +1262,7 @@ const __default = {
       ),
     );
 
+    if (ctx.typingOnly()) ctx.useTypingOctave(3);
     updateScore();
     newQuestion();
 
@@ -1948,7 +1991,8 @@ const __default = {
     function makeSymbolQuestion() {
       const sym = pick(symbolPool());
       const rootPc = Math.floor(Math.random() * 12);
-      const rootMidi = 48 + rootPc + (Math.random() < 0.5 ? 0 : 12);
+      // 자판으로 칠 때는 낮은 쪽에만 내야 힌트로 보여 주는 음에 모두 손이 닿는다.
+      const rootMidi = 48 + rootPc + (ctx.typingOnly() || Math.random() < 0.5 ? 0 : 12);
       const notes = chordNotes(rootMidi, sym);
       const def = CHORD_DEFS.find((d) => d.sym === sym);
       return {
@@ -2025,7 +2069,7 @@ const __default = {
       ctx.stats.record({ correct: wrong === 0 ? 1 : 0, attempts: 1 });
       renderStaff(staffEl, { clef: 'grand', sig: sigOf(), groups: [{ notes, state: 'ok' }] });
       updateScore();
-      setTimeout(nextQuestion, 700);
+      ctx.after(700, nextQuestion);
     }
 
     function updateScore() {
@@ -2094,6 +2138,7 @@ const __default = {
       ),
     );
 
+    if (ctx.typingOnly()) ctx.useTypingOctave(3);
     updateScore();
     nextQuestion();
 
@@ -2267,6 +2312,7 @@ __exports(__x, {default: __default});
 
 const { h, panel, field, select, button, toggle, flashArea, pick, randInt } = __req("src/ui.js");
 const { renderStaff } = __req("src/staff.js");
+const { bestTypingOctave, TYPING_SPAN } = __req("src/keymap.js");
 const { SCALES, noteLabel, keySignature, MAJOR_KEYS, MINOR_KEYS, pretty, diatonicChords } = __req("src/theory.js");
 
 const CLEF_RANGES = {
@@ -2307,6 +2353,7 @@ const __default = {
     let askedAt = 0;
     let wrongCount = 0;
     let answered = false;
+    let shownRange = '';
 
     const sig = () => keySignature(opts.tonic, opts.mode);
     const scaleKey = () => (opts.mode === 'minor' ? 'natural_minor' : 'major');
@@ -2322,8 +2369,31 @@ const __default = {
       return SCALES[scaleKey()].iv.map((i) => (tonicPc() + i) % 12);
     }
 
-    function newQuestion() {
+    /** 문제를 낼 음역. 보표의 음역 가운데 지금 쓰는 악기로 칠 수 있는 만큼만 낸다. */
+    function questionRange() {
       const [low, high] = CLEF_RANGES[opts.clef];
+      if (ctx.typingOnly()) {
+        const all = Array.from({ length: high - low + 1 }, (_, i) => low + i);
+        const octave = bestTypingOctave(all);
+        ctx.useTypingOctave(octave);
+        const base = (octave + 1) * 12;
+        return [Math.max(low, base), Math.min(high, base + TYPING_SPAN)];
+      }
+      // 폰에서 다 보여 주면 건반이 너무 가늘어진다.
+      return ctx.touchPrimary && opts.clef === 'grand' ? [48, 79] : [low, high];
+    }
+
+    /** 답이 화면 건반 밖에 있으면 힌트를 봐도 찾을 수 없으므로 건반을 음역에 맞춘다. */
+    function fitKeyboard() {
+      const range = questionRange().join();
+      if (range === shownRange) return;
+      shownRange = range;
+      ctx.setKeyboardRange(...questionRange());
+    }
+
+    function newQuestion() {
+      fitKeyboard();
+      const [low, high] = questionRange();
       const pcs = allowedPitchClasses();
 
       if (opts.kind === 'triad') {
@@ -2385,7 +2455,7 @@ const __default = {
       ctx.stats.record({ correct: wrongCount === 0 ? 1 : 0, attempts: 1 });
       updateScore();
       draw('ok');
-      setTimeout(() => { if (answered) newQuestion(); }, 550);
+      ctx.after(550, () => { if (answered) newQuestion(); });
     }
 
     ctx.on('noteon', ({ midi }) => {
@@ -2396,7 +2466,7 @@ const __default = {
         updateScore();
         flash.show(`${noteLabel(midi, { style: 'en', sig: sig(), withOctave: true })} — 다시`, 'err', 900);
         draw('err');
-        setTimeout(() => { if (!answered) draw('pending'); }, 350);
+        ctx.after(350, () => { if (!answered) draw('pending'); });
         if (wrongCount >= opts.hintAfter) ctx.keyboard.setTargets(target);
         return;
       }
@@ -2468,11 +2538,104 @@ const __default = {
     updateScore();
     newQuestion();
 
-    return () => ctx.keyboard.setTargets([]);
+    return () => { ctx.keyboard.setTargets([]); ctx.resetKeyboardRange(); };
   },
 };
 
 __exports(__x, {default: __default});
+},
+"src/keymap.js": function (__x, __req) {
+// 컴퓨터 자판을 건반처럼 쓰기 위한 배치.
+//
+// 두 줄을 한 옥타브씩 나눠 쓴다. 아랫줄이 낮고 윗줄이 높으므로, 기준 옥타브를
+// 3으로 두면 "아랫줄 = 왼손, 윗줄 = 오른손" 이 되어 실제 피아노와 손 위치가 같다.
+//
+//   아랫줄   Z X C V B N M        흰건반 (도 레 미 파 솔 라 시)
+//              S D   G H J        검은건반
+//   윗줄     Q W E R T Y U        한 옥타브 위 흰건반
+//              2 3   5 6 7        한 옥타브 위 검은건반
+
+// 인덱스가 기준 도(C)로부터의 반음 수가 되도록 늘어놓는다.
+const LOWER = [
+  'KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG',
+  'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM', 'Comma', 'KeyL', 'Period',
+];
+const UPPER = [
+  'KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5',
+  'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU', 'KeyI', 'Digit9', 'KeyO',
+];
+const UPPER_OFFSET = 12;
+
+/** 자판 코드 → 기준 도로부터의 반음 수. 윗줄 앞부분은 아랫줄 끝과 같은 음을 가리킨다. */
+const KEY_MAP = (() => {
+  const map = {};
+  UPPER.forEach((code, i) => { map[code] = i + UPPER_OFFSET; });
+  LOWER.forEach((code, i) => { map[code] = i; });
+  return map;
+})();
+
+const GLYPHS = { Comma: ',', Period: '.' };
+
+/** 'KeyZ' → 'Z', 'Digit2' → '2' — 건반에 적어 줄 글자. */
+const keyGlyph = (code) => GLYPHS[code] ?? code.replace(/^(?:Key|Digit)/, '');
+
+/**
+ * 지금 기준 옥타브에서 "이 음은 이 자판" 을 알려 주는 표.
+ * 겹치는 음은 한 글자만 고른다(한 옥타브까지는 아랫줄, 그 위는 윗줄).
+ * @returns {Map<number, string>} MIDI 번호 → 자판 글자
+ */
+function typingKeyHints(octave) {
+  const base = (octave + 1) * 12;
+  const hints = new Map();
+  for (let offset = 0; offset < UPPER_OFFSET + UPPER.length; offset++) {
+    const midi = base + offset;
+    if (midi < 0 || midi > 127) continue;
+    const code = offset < UPPER_OFFSET ? LOWER[offset] : UPPER[offset - UPPER_OFFSET];
+    hints.set(midi, keyGlyph(code));
+  }
+  return hints;
+}
+
+/** 아랫줄·윗줄이 각각 어느 옥타브인지. 안내 문구에 쓴다. */
+const rowOctaves = (octave) => ({ lower: octave, upper: octave + 1 });
+
+/** 두 줄이 한 번에 닿는 반음 수. 기준 도부터 윗줄 끝까지. */
+const TYPING_SPAN = UPPER_OFFSET + UPPER.length - 1;
+
+const MIN_OCTAVE = 0;
+const MAX_OCTAVE = 7;
+
+/**
+ * 이 음들을 자판으로 치려면 기준 옥타브를 몇으로 둬야 하는지 고른다.
+ *
+ * 자판은 27반음(두 줄)밖에 닿지 않으므로 음역이 넓은 곡은 전부 담을 수 없다.
+ * 그래서 꼭 쳐야 할 음(보통 지금 연습하는 손)을 먼저 맞추고, 남는 자리로
+ * 나머지 손을 최대한 담는다. 같은 점수면 낮은 쪽을 골라 왼손이 아랫줄에 오게 한다.
+ *
+ * @param {number[]} mustCover 반드시 닿아야 할 MIDI 음들
+ * @param {number[]} alsoCover 닿으면 좋은 음들
+ * @returns {number|null} 기준 옥타브. 맞출 음이 없으면 null.
+ */
+function bestTypingOctave(mustCover = [], alsoCover = []) {
+  if (!mustCover.length && !alsoCover.length) return null;
+  const covered = (notes, base) => notes.reduce(
+    (n, midi) => n + (midi >= base && midi <= base + TYPING_SPAN ? 1 : 0), 0);
+
+  let best = null;
+  let bestScore = -1;
+  for (let octave = MIN_OCTAVE; octave <= MAX_OCTAVE; octave++) {
+    const base = (octave + 1) * 12;
+    // 꼭 쳐야 할 음 하나가 나머지 손 전부보다 우선하도록 자릿수를 벌려 둔다.
+    const score = covered(mustCover, base) * 10000 + covered(alsoCover, base);
+    if (score > bestScore) {
+      bestScore = score;
+      best = octave;
+    }
+  }
+  return bestScore > 0 ? best : null;
+}
+
+__exports(__x, {KEY_MAP: KEY_MAP, keyGlyph: keyGlyph, typingKeyHints: typingKeyHints, rowOctaves: rowOctaves, TYPING_SPAN: TYPING_SPAN, bestTypingOctave: bestTypingOctave});
 },
 "src/modes/song.js": function (__x, __req) {
 // 곡 연습 — MIDI 파일이나 기본 곡을 떨어지는 노트로 따라 친다.
@@ -2624,15 +2787,12 @@ const __default = {
       collectEvents(practiced);
     }
 
-    /** 자판 말고는 칠 방법이 없는 상황인지. 전자피아노가 있거나 터치 기기면 모든 건반을 칠 수 있다. */
-    const typingOnly = () => ctx.settings.keyHints && !ctx.input.inputs.length;
-
     /**
      * 직접 칠 음을 모은다. 자판이 안 닿는 음은 앱이 대신 친다 — 안 그러면
      * 기다림 모드가 칠 수 없는 음을 영영 기다리며 멈춰 버린다.
      */
     function collectEvents(practiced = practicedNotes()) {
-      const reachable = typingOnly() ? typingKeyHints(ctx.input.keyboardOctave) : null;
+      const reachable = ctx.typingOnly() ? typingKeyHints(ctx.input.keyboardOctave) : null;
       for (const note of state.notes) note.auto = false;
       for (const note of practiced) note.auto = reachable !== null && !reachable.has(note.midi);
       const autoCount = practiced.filter((n) => n.auto).length;
@@ -3054,99 +3214,6 @@ const __default = {
 };
 
 __exports(__x, {default: __default});
-},
-"src/keymap.js": function (__x, __req) {
-// 컴퓨터 자판을 건반처럼 쓰기 위한 배치.
-//
-// 두 줄을 한 옥타브씩 나눠 쓴다. 아랫줄이 낮고 윗줄이 높으므로, 기준 옥타브를
-// 3으로 두면 "아랫줄 = 왼손, 윗줄 = 오른손" 이 되어 실제 피아노와 손 위치가 같다.
-//
-//   아랫줄   Z X C V B N M        흰건반 (도 레 미 파 솔 라 시)
-//              S D   G H J        검은건반
-//   윗줄     Q W E R T Y U        한 옥타브 위 흰건반
-//              2 3   5 6 7        한 옥타브 위 검은건반
-
-// 인덱스가 기준 도(C)로부터의 반음 수가 되도록 늘어놓는다.
-const LOWER = [
-  'KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG',
-  'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM', 'Comma', 'KeyL', 'Period',
-];
-const UPPER = [
-  'KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5',
-  'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU', 'KeyI', 'Digit9', 'KeyO',
-];
-const UPPER_OFFSET = 12;
-
-/** 자판 코드 → 기준 도로부터의 반음 수. 윗줄 앞부분은 아랫줄 끝과 같은 음을 가리킨다. */
-const KEY_MAP = (() => {
-  const map = {};
-  UPPER.forEach((code, i) => { map[code] = i + UPPER_OFFSET; });
-  LOWER.forEach((code, i) => { map[code] = i; });
-  return map;
-})();
-
-const GLYPHS = { Comma: ',', Period: '.' };
-
-/** 'KeyZ' → 'Z', 'Digit2' → '2' — 건반에 적어 줄 글자. */
-const keyGlyph = (code) => GLYPHS[code] ?? code.replace(/^(?:Key|Digit)/, '');
-
-/**
- * 지금 기준 옥타브에서 "이 음은 이 자판" 을 알려 주는 표.
- * 겹치는 음은 한 글자만 고른다(한 옥타브까지는 아랫줄, 그 위는 윗줄).
- * @returns {Map<number, string>} MIDI 번호 → 자판 글자
- */
-function typingKeyHints(octave) {
-  const base = (octave + 1) * 12;
-  const hints = new Map();
-  for (let offset = 0; offset < UPPER_OFFSET + UPPER.length; offset++) {
-    const midi = base + offset;
-    if (midi < 0 || midi > 127) continue;
-    const code = offset < UPPER_OFFSET ? LOWER[offset] : UPPER[offset - UPPER_OFFSET];
-    hints.set(midi, keyGlyph(code));
-  }
-  return hints;
-}
-
-/** 아랫줄·윗줄이 각각 어느 옥타브인지. 안내 문구에 쓴다. */
-const rowOctaves = (octave) => ({ lower: octave, upper: octave + 1 });
-
-/** 두 줄이 한 번에 닿는 반음 수. 기준 도부터 윗줄 끝까지. */
-const TYPING_SPAN = UPPER_OFFSET + UPPER.length - 1;
-
-const MIN_OCTAVE = 0;
-const MAX_OCTAVE = 7;
-
-/**
- * 이 음들을 자판으로 치려면 기준 옥타브를 몇으로 둬야 하는지 고른다.
- *
- * 자판은 27반음(두 줄)밖에 닿지 않으므로 음역이 넓은 곡은 전부 담을 수 없다.
- * 그래서 꼭 쳐야 할 음(보통 지금 연습하는 손)을 먼저 맞추고, 남는 자리로
- * 나머지 손을 최대한 담는다. 같은 점수면 낮은 쪽을 골라 왼손이 아랫줄에 오게 한다.
- *
- * @param {number[]} mustCover 반드시 닿아야 할 MIDI 음들
- * @param {number[]} alsoCover 닿으면 좋은 음들
- * @returns {number|null} 기준 옥타브. 맞출 음이 없으면 null.
- */
-function bestTypingOctave(mustCover = [], alsoCover = []) {
-  if (!mustCover.length && !alsoCover.length) return null;
-  const covered = (notes, base) => notes.reduce(
-    (n, midi) => n + (midi >= base && midi <= base + TYPING_SPAN ? 1 : 0), 0);
-
-  let best = null;
-  let bestScore = -1;
-  for (let octave = MIN_OCTAVE; octave <= MAX_OCTAVE; octave++) {
-    const base = (octave + 1) * 12;
-    // 꼭 쳐야 할 음 하나가 나머지 손 전부보다 우선하도록 자릿수를 벌려 둔다.
-    const score = covered(mustCover, base) * 10000 + covered(alsoCover, base);
-    if (score > bestScore) {
-      bestScore = score;
-      best = octave;
-    }
-  }
-  return bestScore > 0 ? best : null;
-}
-
-__exports(__x, {KEY_MAP: KEY_MAP, keyGlyph: keyGlyph, typingKeyHints: typingKeyHints, rowOctaves: rowOctaves, TYPING_SPAN: TYPING_SPAN, bestTypingOctave: bestTypingOctave});
 },
 "src/keyboard.js": function (__x, __req) {
 // 화면 건반. SVG로 그리고 상태(누름/목표/오답)를 CSS 클래스로 표시한다.
@@ -5015,7 +5082,7 @@ const __default = {
   id: 'basics',
   title: '첫걸음',
   icon: '🌱',
-  hint: (ctx) => (ctx?.settings?.keyHints
+  hint: (ctx) => (ctx.typingOnly()
     ? '전자피아노가 없어도 됩니다. 아랫줄(Z X C V B)이 왼손, 윗줄(Q W E R T)이 오른손이고, 지금 눌러야 할 건반이 아래 건반에서 초록색으로 켜집니다.'
     : '전자피아노가 없어도 됩니다. 아래 건반에서 초록색으로 켜진 자리를 손가락으로 누르면 다음으로 넘어갑니다.'),
 
@@ -5084,7 +5151,7 @@ const __default = {
       });
       // 자판 글자를 안 보여 주는 중이면(폰이거나 직접 끈 경우) 자판 얘기를 꺼내지 않는다.
       // 그럴 땐 아래 건반에서 초록색으로 켜진 자리를 누르면 된다.
-      if (!ctx.settings.keyHints) return hands.join(' · ');
+      if (!ctx.typingOnly()) return hands.join(' · ');
       const keys = step.notes.map((m) => hints.get(m)).filter(Boolean).join(' + ');
       return keys ? `${hands.join(' · ')} · 자판 ${keys}` : hands.join(' · ');
     }
@@ -5129,10 +5196,20 @@ const __default = {
       const last = index === LESSONS.length - 1;
       resultEl.replaceChildren(h('div', { class: 'row gap' },
         last
-          ? h('span', { class: 'hint-inline' }, '기초 레슨을 모두 끝냈습니다. 이제 "곡 연습" 에서 MIDI 파일로 연습해 보세요.')
+          ? h('span', { class: 'hint-inline' }, '기초 레슨을 모두 끝냈습니다. 이제 "곡 연습" 에서 쉬운 곡부터 쳐 보세요.')
           : nextBtn,
       ));
       flash.show(last ? '전체 완주!' : '레슨 완료!', 'ok', 2000);
+    }
+
+    function renderAbout() {
+      const { about, keyTip } = LESSONS[index];
+      aboutEl.textContent = ctx.typingOnly() && keyTip ? `${about} ${keyTip}` : about;
+    }
+
+    // 피아노를 꽂거나 자판 글자를 끄면 안내 문구도 바로 따라 바뀐다.
+    for (const event of ['devices', 'keyhints']) {
+      ctx.on(event, () => { renderAbout(); if (runner.current) subEl.textContent = instruction(runner.current); });
     }
 
     function go(next) {
@@ -5142,9 +5219,7 @@ const __default = {
       clearTimers();
       titleEl.textContent = `${index + 1}. ${lesson.title}`;
       goalEl.textContent = lesson.goal;
-      aboutEl.textContent = ctx.settings.keyHints && lesson.keyTip
-        ? `${lesson.about} ${lesson.keyTip}`
-        : lesson.about;
+      renderAbout();
       const [low, high] = lessonRange(lesson.steps);
       ctx.setKeyboardRange(low, high);
       resultEl.replaceChildren();
@@ -5179,11 +5254,10 @@ const __default = {
         titleEl,
         goalEl,
         tipBox,
-        h('div', { class: 'readout' }, noteEl, subEl),
+        h('div', { class: 'readout' }, noteEl, subEl, resultEl),
         h('div', { class: 'progress' }, progressBar),
         staffEl,
         flash,
-        resultEl,
         h('div', { class: 'row gap' },
           button('처음부터', () => go(index), { variant: 'primary' }),
           button('들려주기', playAll),
@@ -5321,7 +5395,7 @@ class MidiInput extends Emitter {
     this.access = null;
     this.inputs = [];
     this.selectedId = localStorage.getItem('piano.midiInput') || 'all';
-    this.status = 'idle'; // idle | ok | denied | unsupported
+    this.status = 'idle'; // idle | ok | denied | error | unsupported
     this.held = new Set();
     this.keyboardOctave = 4; // 자판 입력의 기준 옥타브
     this.pressedKeys = new Set();
@@ -5343,7 +5417,8 @@ class MidiInput extends Emitter {
       this.emit('status', this.status);
       return true;
     } catch (err) {
-      this.status = 'denied';
+      // 권한을 거부한 것과 컴퓨터 쪽 문제로 못 여는 것은 해결 방법이 다르므로 나눠 알린다.
+      this.status = ['NotAllowedError', 'SecurityError'].includes(err?.name) ? 'denied' : 'error';
       this.error = err?.message || String(err);
       this.emit('status', this.status);
       return false;
@@ -5352,10 +5427,16 @@ class MidiInput extends Emitter {
 
   refreshInputs() {
     if (!this.access) return;
+    const before = this.inputs;
     this.inputs = [...this.access.inputs.values()];
+    // 누르고 있던 채로 케이블이 빠지면 '뗐다'는 신호가 영영 안 온다.
+    if (before.some((old) => !this.inputs.some((now) => now.id === old.id))) this.panic();
     this.inputs.forEach((input) => { input.onmidimessage = (e) => this.handleMessage(input, e); });
     this.emit('devices', this.inputs);
   }
+
+  /** 실제로 듣는 장치. 예전에 고른 장치가 지금 없으면 모두 듣는다 — 새 피아노를 꽂았는데 조용하면 안 되므로. */
+  get activeId() { return this.inputs.some((i) => i.id === this.selectedId) ? this.selectedId : 'all'; }
 
   select(id) {
     this.selectedId = id;
@@ -5364,7 +5445,7 @@ class MidiInput extends Emitter {
   }
 
   handleMessage(input, event) {
-    if (this.selectedId !== 'all' && input.id !== this.selectedId) return;
+    if (this.activeId !== 'all' && input.id !== this.activeId) return;
     const [status, d1, d2] = event.data;
     const type = status & 0xf0;
     if (type === 0x90 && d2 > 0) this.noteOn(d1, d2, 'midi');
@@ -5447,6 +5528,7 @@ class Synth {
     this.pedalDown = false;
     this.enabled = true;
     this.volume = 0.5;
+    this.playback = { timers: [], notes: new Set() }; // 들려주기로 예약해 둔 소리
   }
 
   /** 브라우저 정책상 사용자 제스처 이후에만 오디오를 시작할 수 있다. */
@@ -5540,13 +5622,22 @@ class Synth {
 
   /** 예: 화음 미리듣기 — 지정한 시각에 잠깐 울리고 꺼진다. */
   playNotes(midis, { duration = 0.9, gap = 0, velocity = 96 } = {}) {
-    const ctx = this.ensure();
+    this.ensure();
+    this.stopPlayback(); // 단추를 두 번 누르면 겹쳐 들리지 않고 처음부터 다시
+    const { timers, notes } = this.playback;
     midis.forEach((m, i) => {
       const delay = i * gap;
-      setTimeout(() => this.noteOn(m, velocity), delay * 1000);
-      setTimeout(() => this.noteOff(m, true), (delay + duration) * 1000);
+      timers.push(setTimeout(() => { notes.add(m); this.noteOn(m, velocity); }, delay * 1000));
+      timers.push(setTimeout(() => { notes.delete(m); this.noteOff(m, true); }, (delay + duration) * 1000));
     });
     return (midis.length - 1) * gap + duration;
+  }
+
+  /** 들려주던 것을 멈춘다. 다른 연습으로 옮겼는데 앞의 소리가 계속 나지 않게 한다. */
+  stopPlayback() {
+    this.playback.timers.forEach(clearTimeout);
+    this.playback.notes.forEach((m) => this.noteOff(m, true));
+    this.playback = { timers: [], notes: new Set() };
   }
 
   /** 메트로놈 클릭. when 은 AudioContext 시간축. */

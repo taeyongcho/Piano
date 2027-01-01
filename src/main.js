@@ -164,7 +164,7 @@ const keyboardBar = h('div', { class: 'keyboard-bar' },
       input.emit('keyhints', on);
     }),
     h('span', { class: 'hint-inline' }, '건반에 적힌 글자를 컴퓨터 자판으로 치세요. -/+ 로 옥타브 이동.'),
-    button('모든 소리 끄기', () => { input.panic(); synth.allOff(); keyboard.releaseAll(); }),
+    button('모든 소리 끄기', () => { input.panic(); synth.stopPlayback(); synth.allOff(); keyboard.releaseAll(); }),
   ),
   keyboardEl,
 );
@@ -187,8 +187,11 @@ keyboard.setLabelStyle(settings.labelStyle);
 
 /** 건반에 자판 글자를 찍거나 지운다. 기준 옥타브가 바뀌면 다시 계산해야 한다. */
 function applyKeyHints() {
-  keyboard.setKeyHints(settings.keyHints ? typingKeyHints(input.keyboardOctave) : null);
+  keyboard.setKeyHints(typingOnly() ? typingKeyHints(input.keyboardOctave) : null);
 }
+
+/** 컴퓨터 자판으로 치는 중인지. 진짜 피아노가 연결되면 자판 글자와 안내는 방해만 된다. */
+function typingOnly() { return settings.keyHints && !input.inputs.length; }
 
 function renderOctave(octave = input.keyboardOctave) {
   octaveLabel.textContent = `자판 아랫줄 C${octave} · 윗줄 C${octave + 1}`;
@@ -236,27 +239,38 @@ async function connect() {
 }
 
 function renderStatus(status) {
+  const connected = input.inputs.length > 0;
   const text = {
-    ok: 'MIDI 사용 가능',
+    ok: connected ? '피아노 연결됨' : '연결된 피아노 없음',
     denied: 'MIDI 권한이 거부됨',
+    error: 'MIDI를 열 수 없음',
     unsupported: '이 브라우저는 Web MIDI 미지원',
     idle: 'MIDI 연결 안 됨',
   }[status];
   statusEl.textContent = text;
-  statusEl.className = `status status-${status}`;
+  statusEl.className = `status status-${status === 'ok' && !connected ? 'idle' : status}`;
+  // 아이폰처럼 아예 지원하지 않는 곳에서는 눌러도 소용없는 단추를 치운다.
+  connectBtn.style.display = status === 'unsupported' ? 'none' : '';
   if (status === 'unsupported') {
     statusEl.title = 'Chrome, Edge, Opera 에서 열면 전자피아노를 인식합니다. 그 외 브라우저에서는 컴퓨터 자판으로 연습할 수 있어요.';
   }
 }
 
 function renderDevices(inputs) {
+  renderStatus(input.status);
+  document.body.classList.toggle('has-piano', inputs.length > 0);
+  applyKeyHints();
+  modeHint.textContent = hintOf(currentMode);
   if (!inputs.length) {
-    deviceSelectWrap.replaceChildren(h('span', { class: 'hint-inline' }, 'USB 케이블을 연결한 뒤 "장치 다시 찾기"를 눌러보세요.'));
+    deviceSelectWrap.replaceChildren(h('span', {
+      class: 'hint-inline',
+      title: '안 잡히면 충전 전용이 아닌 데이터용 케이블인지, 피아노 전원이 켜져 있는지 확인하세요.',
+    }, 'USB로 연결하면 자동으로 잡힙니다.'));
     return;
   }
   deviceSelectWrap.replaceChildren(select(
     [{ value: 'all', label: `모든 장치 (${inputs.length})` }, ...inputs.map((i) => ({ value: i.id, label: i.name }))],
-    input.selectedId,
+    input.activeId,
     (v) => input.select(v),
   ));
 }
@@ -264,6 +278,7 @@ function renderDevices(inputs) {
 // ── 모드 전환 ───────────────────────────────────────────────────────────────
 let currentMode = null;
 let cleanups = [];
+let typingOctaveBefore = null;
 
 const ctx = {
   input, synth, keyboard, metronome, stats, settings, saveSettings, touchPrimary,
@@ -271,11 +286,27 @@ const ctx = {
   on(type, fn) { cleanups.push(input.on(type, fn)); },
   setKeyboardRange(low, high) { keyboard.setRange(low, high); },
   resetKeyboardRange() { keyboard.setRange(settings.low, settings.high); },
+  typingOnly,
+  /** 이 모드에서만 자판 기준 옥타브를 바꾼다. 모드를 떠나면 되돌아간다. */
+  useTypingOctave(octave) {
+    typingOctaveBefore ??= input.keyboardOctave;
+    input.setKeyboardOctave(octave);
+  },
+  /** 모드 안에서 쓰는 setTimeout. 모드를 떠나면 취소되어 다음 화면을 건드리지 않는다. */
+  after(ms, fn) {
+    const id = setTimeout(fn, ms);
+    cleanups.push(() => clearTimeout(id));
+  },
 };
+
+const hintOf = (mode) => (typeof mode.hint === 'function' ? mode.hint(ctx) : mode.hint);
 
 function mountMode(id) {
   cleanups.forEach((fn) => fn());
   cleanups = [];
+  if (typingOctaveBefore !== null) input.setKeyboardOctave(typingOctaveBefore);
+  typingOctaveBefore = null;
+  synth.stopPlayback();
   keyboard.setTargets([]);
   keyboard.releaseAll();
   input.panic();
@@ -284,8 +315,11 @@ function mountMode(id) {
   currentMode = mode;
   stats.setMode(mode.id);
   modeRoot.replaceChildren();
-  modeHint.textContent = typeof mode.hint === 'function' ? mode.hint(ctx) : mode.hint;
+  modeHint.textContent = hintOf(mode);
   nav.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.mode === mode.id));
+  // 폰에서는 탭이 옆으로 넘쳐, 고른 탭이 화면 밖에 있을 수 있다.
+  const active = nav.querySelector('.is-active');
+  nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2 - nav.offsetLeft;
 
   const cleanup = mode.mount(modeRoot, ctx);
   if (typeof cleanup === 'function') cleanups.push(cleanup);
